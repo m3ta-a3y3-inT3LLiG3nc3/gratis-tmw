@@ -310,6 +310,40 @@ app.whenReady().then(async () => {
       activePanel: value?.activePanel || '',
     });
   });
+  ipcMain.handle('orbit:circle-select-snap', async (e, value) => {
+    authorized(e);
+    const { resolveCircleSelectSnap } = await import('./qbai-presence-notch.mjs');
+    return resolveCircleSelectSnap({
+      pathPoints: Array.isArray(value?.pathPoints) ? value.pathPoints : [],
+      candidates: Array.isArray(value?.candidates) ? value.candidates : [],
+      speechText: typeof value?.speechText === 'string' ? value.speechText : '',
+      screenBounds: value?.screenBounds || null,
+    });
+  });
+  ipcMain.handle('orbit:stage-commitments', async (e, value) => {
+    authorized(e);
+    const { extractCommitmentsForQb } = await import('./qbai-presence-notch.mjs');
+    const cc = await ensureCommandCenter();
+    const ccSnap = await cc.snapshot({ probeEndpoints: false });
+    const entityTree = ccSnap?.activeContext?.entityTree || 'th3-m3ta-way';
+    const items = extractCommitmentsForQb(String(value?.text || ''), {
+      entityTree,
+      defaultTimezone: value?.timezone || 'America/Toronto',
+      source: 'qbai-commitment-tracker',
+    });
+    const staged = [];
+    for (const item of items) {
+      staged.push(
+        await cc.submitScheduleViaQb({
+          title: item.title,
+          prompt: item.prompt,
+          timing: item.timing,
+        }),
+      );
+    }
+    if (staged.length) void emitCommandCenterChanged();
+    return { count: staged.length, proposals: staged };
+  });
   ipcMain.handle('orbit:transcribe-audio', async (e, value) => {
     authorized(e);
     if (!value || !/^[a-f0-9-]{36}$/i.test(value.requestId || '')) throw new Error('Invalid recording request.');

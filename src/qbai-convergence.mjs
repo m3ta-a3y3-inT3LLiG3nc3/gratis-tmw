@@ -1,4 +1,4 @@
-// QB.ai 5-App Reverse-Engineering & Convergence Matrix.
+// QB.ai 5-App Reverse-Engineering & Convergence Matrix (Waves 1, 2 & 3 Landed).
 // Universal ES module (zero node:* imports) mapping HeyClicky/Gratis, OpenClicky, Roamies,
 // Hover, and Freefall across the 7 Piece-Part Layers and 5-Rung Routing Ladder into QB.ai.
 
@@ -7,7 +7,7 @@ export const QBAI_MERGED_SOURCES = Object.freeze([
     id: 'heyclicky-gratis',
     name: 'HeyClicky / Gratis',
     repo: 'm3ta-a3y3-inT3LLiG3nc3/gratis-tmw',
-    status: 'merged-foundation',
+    status: 'merged',
     willowTargetStatus: 'merged-into-qbai',
     absorbedCapabilities: Object.freeze([
       'Electron Liquid Glass desktop shell (#001635 Deep Navy · #C58E33 Gold-Orange · Brushed Titanium)',
@@ -21,51 +21,51 @@ export const QBAI_MERGED_SOURCES = Object.freeze([
     id: 'openclicky',
     name: 'OpenClicky',
     repo: 'm3ta-a3y3-inT3LLiG3nc3/openclicky',
-    status: 'merged-upgrading',
+    status: 'merged',
     willowTargetStatus: 'retired-target-merged-into-qbai',
     absorbedCapabilities: Object.freeze([
       '10-specialist role-routed fleet: Atlas, Archivist, Prism, Relay, Gage, Forge, Sentinel, Ledger, Context-Scribe, Skill-Smith',
       'Progressive 3-tier SkillsBridge (~/.agents/skills: metadata -> SKILL.md -> bundled resources)',
       'BuddyDictationManager & VoiceStudio speech/TTS patterns upgraded into QB.ai Willow Styles',
-      'CircleSelect region capture, Dynamic Notch quick-capture choreography, and CUA workspace patterns',
+      'CircleSelect ray-cast freehand snap geometry (src/qbai-presence-notch.mjs) & VisualGuidanceOverlay clamping',
     ]),
   }),
   Object.freeze({
     id: 'roamies',
     name: 'Roamies',
     repo: 'm3ta-a3y3-inT3LLiG3nc3/Roamies',
-    status: 'merging-into-qbai',
+    status: 'merged',
     willowTargetStatus: 'retired-target-merged-into-qbai',
     absorbedCapabilities: Object.freeze([
-      'Living JARVIS globe / ambient assistant presence and multi-look avatar motion choreography',
-      'Dynamic Notch ambient capsule (notch.js) and lightweight floating Ask-Bar invocation',
-      'Screen ink & visual pointer annotations (ink.js / pen.js) for guided walkthroughs',
-      'Proactive activity & commitment follow-through reminders routed under QB (:9700) authority',
+      'Living JARVIS / Qu3bii 7-state presence aura, 4 hologram looks, and Game-Mode fullscreen dock policy',
+      'Dynamic Notch Quick-Ask capsule (#quick-ask-dialog · Cmd/Ctrl+Shift+Space · foreground-only)',
+      'Screen ink & visual callout overlays unified into QB.ai X-ray Visual Guide (src/qbai-visual-guide.mjs)',
+      'Proactive commitment & follow-through extractor staged strictly via QB (:9700) sole scheduler',
     ]),
   }),
   Object.freeze({
     id: 'hover',
     name: 'Hover (ReflexDesk)',
     repo: 'm3ta-a3y3-inT3LLiG3nc3/hover-tmw',
-    status: 'live-bridge-merging',
+    status: 'merged-live-bridge',
     willowTargetStatus: 'routed-via-qbai',
     absorbedCapabilities: Object.freeze([
       'Ephemeral loopback reflexdesk stdio MCP auto-bridge (--auto-bridge-readonly, 0600 bridge.json)',
-      '5-rung Path-of-Least-Resistance routing ladder (CLI -> Loopback MCP -> Structured Read -> AX Tree -> Pixel)',
-      'Native Rust Origin::Mcp safety gate (45s human confirmation card, password-vault & Incognito shields, Redactor)',
-      'Decision 2 fast triage judge + full-duplex voice & non-intrusive soundfield receipts',
+      '5-rung Path-of-Least-Resistance routing ladder receipts rendered live in QB.ai X-ray',
+      'Native Rust Origin::Mcp 45s human confirmation gate + Password-Vault & Incognito privacy shields',
+      'Decision 2 fast triage judge + opt-in Web Audio harmonic soundfield receipt cues',
     ]),
   }),
   Object.freeze({
     id: 'freefall',
     name: 'Freefall',
     repo: 'm3ta-a3y3-inT3LLiG3nc3/freefall',
-    status: 'retired-patterns-absorbed',
+    status: 'retired-patterns-merged',
     willowTargetStatus: 'retired-daemon-8766',
     absorbedCapabilities: Object.freeze([
-      'Multi-badge DrawOverlay / Guide callout geometry absorbed into Hover & QB.ai visual guidance',
-      'SecureFieldMask password masking & FrameGate own-window exclusion rules preserved in desktop capture',
-      'Fast planner vs execution split & return-key send confirmation guard absorbed; :8766 daemon retired',
+      'Multi-badge numbered Visual Guide SVG callouts & collision-free card placement (src/qbai-visual-guide.mjs)',
+      'FrameGate 256x160 cell-centered luma delta detector, SecureFieldMask & OwnWindowFilter self-exclusion',
+      'Fast planner vs execution split & Quick-Ask Cmd/Ctrl+Enter send guard merged; :8766 daemon retired',
     ]),
   }),
 ]);
@@ -74,10 +74,10 @@ export const QBAI_SEVEN_PIECE_PARTS = Object.freeze([
   Object.freeze({
     part: 1,
     id: 'capture',
-    name: 'Capture & Window Hygiene',
+    name: 'Capture, FrameGate & Window Hygiene',
     sources: Object.freeze(['Hover', 'Freefall', 'OpenClicky']),
-    qbaiModule: 'Hover reflexdesk read-only bridge + SecureFieldMask / own-window exclusion',
-    status: 'live-bridged',
+    qbaiModule: 'src/qbai-visual-guide.mjs (FrameGate 256x160 + OwnWindowFilter + SecureFieldMask)',
+    status: 'merged',
   }),
   Object.freeze({
     part: 2,
@@ -90,9 +90,9 @@ export const QBAI_SEVEN_PIECE_PARTS = Object.freeze([
   Object.freeze({
     part: 3,
     id: 'reasoning-brain',
-    name: 'Super-Assistant Brain & 10-Specialist Fleet',
+    name: 'Super-Assistant Brain, Presence & 10-Specialist Fleet',
     sources: Object.freeze(['HeyClicky / Gratis', 'OpenClicky', 'Roamies']),
-    qbaiModule: 'Qu3bii (QB) (:9700) + 10 seeded OpenClicky specialists + 4 pinned Mission Rooms',
+    qbaiModule: 'Qu3bii (QB :9700) + src/qbai-presence-notch.mjs + 10 specialists + 4 Mission Rooms',
     status: 'merged',
   }),
   Object.freeze({
@@ -106,17 +106,17 @@ export const QBAI_SEVEN_PIECE_PARTS = Object.freeze([
   Object.freeze({
     part: 5,
     id: 'routing-ladder',
-    name: '5-Rung Path-of-Least-Resistance Tool Ladder',
-    sources: Object.freeze(['Hover', 'HeyClicky / Gratis', 'OpenClicky']),
-    qbaiModule: 'src/mcp-broker.mjs + Hermes (:8642) + T3Tasks + Hover reflexdesk read-only MCP',
+    name: '5-Rung Routing Ladder, CircleSelect & Visual Guide',
+    sources: Object.freeze(['Hover', 'Freefall', 'OpenClicky']),
+    qbaiModule: 'src/mcp-broker.mjs + src/xray.mjs 5-Rung Receipts + Multi-Badge SVG Visual Guide',
     status: 'merged',
   }),
   Object.freeze({
     part: 6,
     id: 'memory-skills',
-    name: 'Encrypted Memory, Knowledge Triad & 3-Tier Skills',
+    name: 'Encrypted Memory, Knowledge Triad, Commitments & 3-Tier Skills',
     sources: Object.freeze(['HeyClicky / Gratis', 'OpenClicky', 'Roamies']),
-    qbaiModule: 'MemoryService + OpenKnowledge (:62625) + Notion/Tana/Paperclip + SkillsBridge',
+    qbaiModule: 'MemoryService + OpenKnowledge (:62625) + SkillsBridge + QB (:9700) Commitments',
     status: 'merged',
   }),
   Object.freeze({
@@ -124,7 +124,7 @@ export const QBAI_SEVEN_PIECE_PARTS = Object.freeze([
     id: 'safety-qbas',
     name: 'QBAS (:8765), OpenFuse (:8797) L3+ Tap & Privacy Fence',
     sources: Object.freeze(['QB.ai', 'Hover', 'Freefall']),
-    qbaiModule: 'src/qbas-bridge.mjs + src/privacy-fence.mjs + standing holds + entity-tree isolation',
+    qbaiModule: 'src/qbas-bridge.mjs + src/privacy-fence.mjs + Vault/Incognito shields + standing holds',
     status: 'merged',
   }),
 ]);
@@ -151,7 +151,7 @@ export const QBAI_ROUTING_LADDER = Object.freeze([
   Object.freeze({
     rung: 4,
     name: 'Hover AX Tree & Read-Only Desktop Observation',
-    surface: 'Hover reflexdesk (--auto-bridge-readonly)',
+    surface: 'Hover reflexdesk (--auto-bridge-readonly) + CircleSelect Snap',
     costAndRisk: 'Semantic macOS Accessibility tree · Built-in computer OFF by default',
   }),
   Object.freeze({
@@ -166,6 +166,7 @@ export function buildQbaiConvergenceSnapshot() {
   return {
     targetSuperAssistant: 'QB.ai',
     brainAuthority: 'Qu3bii (QB) · http://127.0.0.1:9700',
+    completedWaves: ['Wave 1 · QB.ai Rebrand & Willow Styles', 'Wave 2 · Presence, Notch Quick-Ask, CircleSelect & Commitments', 'Wave 3 · Hover AX Receipts, FrameGate, Privacy Shields & Multi-Badge Visual Guide'],
     sourceCount: QBAI_MERGED_SOURCES.length,
     piecePartCount: QBAI_SEVEN_PIECE_PARTS.length,
     routingRungCount: QBAI_ROUTING_LADDER.length,

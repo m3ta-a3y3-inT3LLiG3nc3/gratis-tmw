@@ -1,21 +1,49 @@
+import { extractHoverInspectionReceipt, renderVisualGuideSvg } from './qbai-visual-guide.mjs';
+
 const labels={browse_url:'Opened a page',inspect_page:'Read the page',capture_screen:'Checked the screen',click_element:'Clicked a control',fill_field:'Filled a field',press_key:'Used the keyboard',scroll_page:'Scrolled the page',wait_for:'Waited for the page',run_command:'Ran a command',search_web:'Searched the web',read_webpage:'Read a source',write_file:'Saved a file',ask_agent:'Asked a teammate',share_file:'Shared a file',request_control:'Requested your help',recall_memory:'Recalled relevant memories',learn_memory:'Saved a memory'};
+
 export function xrayEvents(state,conversationId){
  const root=state.conversations.find(c=>c.id===conversationId);if(!root)return[];const chats=state.conversations.filter(c=>c.id===root.id||c.parentThreadId===root.id),events=[];
- for(const c of chats)for(const m of c.messages){const authorId=m.botId||c.botId,bot=state.bots.find(b=>b.id===authorId);for(const a of m.activities||[]){const action=a.name==='computer'?a.input?.action:a.name;events.push({id:a.id,kind:'tool',toolName:a.name,botId:authorId,botName:bot?.name||'Removed bot',label:labels[action]||String(action||'Tool').replaceAll('_',' '),at:a.startedAt||m.createdAt,finishedAt:a.finishedAt,status:a.status,input:a.input,result:a.result,detail:a.detail,conversationId:c.id});}}
+ for(const c of chats)for(const m of c.messages){const authorId=m.botId||c.botId,bot=state.bots.find(b=>b.id===authorId);for(const a of m.activities||[]){const action=a.name==='computer'?a.input?.action:a.name;const ev={id:a.id,kind:'tool',toolName:a.name,botId:authorId,botName:bot?.name||'Removed bot',label:labels[action]||String(action||'Tool').replaceAll('_',' '),at:a.startedAt||m.createdAt,finishedAt:a.finishedAt,status:a.status,input:a.input,result:a.result,detail:a.detail,conversationId:c.id};ev.receipt=extractHoverInspectionReceipt(ev);events.push(ev);}}
  for(const e of root.teamExchanges||[])events.push({id:e.id,kind:'handoff',botId:e.toBotId,botName:e.toName,label:e.origin==='group-message'?`Group message → ${e.toName}`:`${e.fromName} → ${e.toName}`,at:e.createdAt,finishedAt:e.completedAt,status:e.status,input:e.request,result:e.response,detail:e.error,conversationId:e.childConversationId});
  return events.sort((a,b)=>a.at-b.at);
 }
+
 const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
+
 export function setupXray({container,getState,avatar,onOpenComputer,onApproval}){
- let filter='all',lastSignature='';const toolbar=make('nav','xray-filters'),summary=make('div','xray-summary'),timeline=make('div','xray-timeline'),empty=make('p','workspace-empty','Tool calls and teammate handoffs will appear here as your bots work.');toolbar.setAttribute('aria-label','Activity filter');
+ let filter='all',lastSignature='';const toolbar=make('nav','xray-filters'),summary=make('div','xray-summary'),timeline=make('div','xray-timeline'),empty=make('p','workspace-empty','Tool calls, Hover AX receipts, visual guides, and teammate handoffs appear here as QB.ai works.');toolbar.setAttribute('aria-label','Activity filter');
  for(const[key,label]of[['all','All'],['tool','Tools'],['handoff','Handoffs'],['error','Errors']]){const b=make('button',null,label);b.type='button';b.dataset.filter=key;b.onclick=()=>{filter=key;lastSignature='';render();};toolbar.append(b);}container.append(summary,toolbar,timeline,empty);
  function render(){if(container.closest('[hidden]'))return;const state=getState(),root=state.conversations.find(c=>c.id===state.activeConversationId);if(!root)return;
   const all=xrayEvents(state,root.id),events=all.filter(e=>filter==='all'&&!(e.toolName==='ask_agent'&&e.status!=='error'&&root.teamExchanges?.length)||e.kind===filter||filter==='error'&&e.status==='error');const signature=JSON.stringify([root.id,filter,all,state.conversations.filter(c=>c.id===root.id||c.parentThreadId===root.id).map(c=>c.messages.at(-1)?.status)]);if(signature===lastSignature)return;lastSignature=signature;
   const open=new Set([...timeline.querySelectorAll('details[open]')].map(e=>e.dataset.eventId));const members=(root.participantIds||[root.botId]).map(id=>state.bots.find(b=>b.id===id)).filter(Boolean);
   summary.replaceChildren(...members.map(bot=>{const c=bot.id===root.botId?root:state.conversations.find(c=>c.parentThreadId===root.id&&c.botId===bot.id&&!c.inactiveTeamMember),busy=c?.messages.some(m=>m.status==='streaming'&&(m.botId||c.botId)===bot.id),waiting=!!c?.computerPause,needsHelp=!!c?.pendingComputerHelp,row=make('button','xray-agent');row.type='button';row.append(avatar(bot),make('span',null,bot.name),make('small',null,waiting?'Your control':needsHelp?'Needs you':busy?'Working':'Ready'));row.onclick=()=>onOpenComputer(c?.id||root.id);row.title=`Open ${bot.name}’s computer`;return row;}));
   for(const b of toolbar.children)b.setAttribute('aria-pressed',String(b.dataset.filter===filter));
-  timeline.replaceChildren(...events.map(e=>{const row=make('details','xray-event');row.dataset.eventId=e.id;row.dataset.status=e.status;row.open=open.has(e.id)||e.status==='approval';const heading=make('summary'),dot=make('i','xray-dot'),title=make('span','xray-event-title');title.append(make('strong',null,e.label),make('small',null,`${e.botName} · ${new Date(e.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`));heading.append(dot,title,make('small','xray-event-status',({complete:'Done',running:'Working',working:'Working',approval:'Needs approval',waiting_for_user:'Your control',cancelled:'Stopped',error:'Error'})[e.status]||e.status));row.append(heading);
-   const body=make('div','xray-detail');if(e.input!==undefined)body.append(make('span','xray-detail-label',e.kind==='handoff'?'Request':'Input'),make('pre',null,typeof e.input==='string'?e.input:JSON.stringify(e.input,null,2)));if(e.result!==undefined)body.append(make('span','xray-detail-label',e.kind==='handoff'?'Reply':'Result summary'),make('pre',null,typeof e.result==='string'?e.result:JSON.stringify(e.result,null,2)));if(e.detail)body.append(make('p',null,e.detail));if(e.status==='approval'){const actions=make('div','approval-actions');for(const[label,allow]of[['Allow',true],['Deny',false]]){const b=make('button',allow?'primary':'quiet-button',label);b.type='button';b.onclick=()=>{b.disabled=true;void onApproval(e.id,allow).catch(error=>{b.disabled=false;body.append(make('p',null,error.message));});};actions.append(b);}body.append(actions);}row.append(body);return row;}));empty.hidden=events.length>0;
+  timeline.replaceChildren(...events.map(e=>{const row=make('details','xray-event');row.dataset.eventId=e.id;row.dataset.status=e.status;row.open=open.has(e.id)||e.status==='approval'||Boolean(e.receipt?.hasVisualOverlay);const heading=make('summary'),dot=make('i','xray-dot'),title=make('span','xray-event-title');
+   const subLabel=e.receipt?.ladder?`${e.botName} · Rung ${e.receipt.ladder.rung} · ${new Date(e.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`:`${e.botName} · ${new Date(e.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`;
+   title.append(make('strong',null,e.label),make('small',null,subLabel));heading.append(dot,title,make('small','xray-event-status',({complete:'Done',running:'Working',working:'Working',approval:'Needs approval',waiting_for_user:'Your control',cancelled:'Stopped',error:'Error'})[e.status]||e.status));row.append(heading);
+   const body=make('div','xray-detail');
+   if(e.receipt){
+    const chips=make('div','xray-receipt-chips');
+    chips.append(make('span','xray-receipt-chip',e.receipt.ladder.name));
+    if(e.receipt.ownWindowExcluded)chips.append(make('span','xray-receipt-chip','Own-Window Excluded'));
+    if(e.receipt.shields.vaultShieldTripped)chips.append(make('span','xray-receipt-chip xray-shield-alert','Vault Shield Blocked'));
+    if(e.receipt.shields.incognitoShieldTripped)chips.append(make('span','xray-receipt-chip xray-shield-alert','Incognito Shield Blocked'));
+    if(e.receipt.shields.maskedCount>0)chips.append(make('span','xray-receipt-chip xray-shield-alert',`${e.receipt.shields.maskedCount} Secure Field(s) Masked`));
+    if(e.receipt.requiresOriginMcp45sConfirm)chips.append(make('span','xray-receipt-chip','Origin::Mcp 45s + QBAS L3+ Tap'));
+    body.append(chips);
+    if(e.receipt.hasVisualOverlay){
+     const guideWrap=make('div','xray-visual-guide-box');
+     guideWrap.append(make('span','xray-detail-label',`QB.ai Multi-Badge Visual Guide (${e.receipt.visualGuide.badges.length} step${e.receipt.visualGuide.badges.length===1?'':'s'})`));
+     const svgStr=renderVisualGuideSvg(e.receipt.visualGuide);
+     const img=make('img','xray-visual-guide-img');
+     img.alt=`QB.ai Visual Guide with ${e.receipt.visualGuide.badges.length} numbered callouts`;
+     img.src=`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgStr)}`;
+     guideWrap.append(img);
+     body.append(guideWrap);
+    }
+   }
+   if(e.input!==undefined)body.append(make('span','xray-detail-label',e.kind==='handoff'?'Request':'Input'),make('pre',null,typeof e.input==='string'?e.input:JSON.stringify(e.input,null,2)));if(e.result!==undefined)body.append(make('span','xray-detail-label',e.kind==='handoff'?'Reply':'Result summary'),make('pre',null,typeof e.result==='string'?e.result:JSON.stringify(e.result,null,2)));if(e.detail)body.append(make('p',null,e.detail));if(e.status==='approval'){const actions=make('div','approval-actions');for(const[label,allow]of[['Allow',true],['Deny',false]]){const b=make('button',allow?'primary':'quiet-button',label);b.type='button';b.onclick=()=>{b.disabled=true;void onApproval(e.id,allow).catch(error=>{b.disabled=false;body.append(make('p',null,error.message));});};actions.append(b);}body.append(actions);}row.append(body);return row;}));empty.hidden=events.length>0;
  }
  return{render,reset(){filter='all';lastSignature='';}};
 }

@@ -1,4 +1,4 @@
-# QB.ai — Willow Voice Styles Pack & 5-App Convergence Blueprint
+# QB.ai — Willow Voice Styles Pack & 5-App Convergence Blueprint (Waves 1–3 Landed)
 
 **Updated:** `2026-12-20`
 **Product:** `QB.ai` (`com.th3m3taway.qbai`) — powered by `Qu3bii (QB)` at `http://127.0.0.1:9700`
@@ -6,23 +6,23 @@
 
 ---
 
-## 1. 5-App -> `QB.ai` Reverse-Engineering & Merge Architecture
+## 1. 5-App -> `QB.ai` Reverse-Engineering & Merge Architecture (Waves 1–3 Landed)
 
-| Merged Source | Upstream Repo | Convergence State | Capabilities Absorbed into `QB.ai` |
+| Merged Source | Upstream Repo | Convergence State | Capabilities Merged & Upgraded in `QB.ai` |
 | --- | --- | --- | --- |
-| **HeyClicky / Gratis** | `m3ta-a3y3-inT3LLiG3nc3/gratis-tmw` | `merged-foundation` | Electron Liquid Glass cockpit (`#001635` navy / `#C58E33` gold / brushed titanium), Mission Rooms (`01`–`04`), encrypted `MemoryService` + local ONNX embeddings, `T3Tasks`, Composio OAuth, owner-linked Slack transport, `127.0.0.1:9783` loopback bridge. |
-| **OpenClicky** | `m3ta-a3y3-inT3LLiG3nc3/openclicky` | `merged-upgrading` (Willow target retired) | 10-specialist fleet (`@Atlas`, `@Archivist`, `@Prism`, `@Relay`, `@Gage`, `@Forge`, `@Sentinel`, `@Ledger`, `@Context-Scribe`, `@Skill-Smith`), progressive 3-tier `SkillsBridge` (`~/.agents/skills`), `BuddyDictationManager` / `VoiceStudio` voice pipelines upgraded into `QB.ai` Willow Styles, `CircleSelect` & Notch capture choreography. |
-| **Roamies** | `m3ta-a3y3-inT3LLiG3nc3/Roamies` | `merging-into-qbai` (Willow target retired) | Living JARVIS globe & ambient presence (`jarvis.js`), Dynamic Notch capsule (`notch.js`), floating `ask-bar.js`, screen ink/pointer guidance (`ink.js`, `pen.js`), proactive commitment reminders under `QB (:9700)`. |
-| **Hover (ReflexDesk)** | `m3ta-a3y3-inT3LLiG3nc3/hover-tmw` | `live-bridge-merging` | Ephemeral loopback `reflexdesk` stdio MCP auto-bridge (`--auto-bridge-readonly`), 5-rung Path-of-Least-Resistance routing ladder (`CLI -> Loopback MCP -> Structured Read -> AX Tree -> Sanitized Pixel`), native Rust `Origin::Mcp` 45s confirmation gate, password-vault & Incognito shields. |
-| **Freefall** | `m3ta-a3y3-inT3LLiG3nc3/freefall` | `retired-patterns-absorbed` (`:8766` retired) | Multi-badge `DrawOverlay` / `Guide` visual callouts, `SecureFieldMask`, `FrameGate` own-window exclusion, fast planner/decision split, and return-key send guard absorbed into `Hover` + `QB.ai`. |
+| **HeyClicky / Gratis** | `m3ta-a3y3-inT3LLiG3nc3/gratis-tmw` | `merged` | Electron Liquid Glass cockpit (`#001635` navy / `#C58E33` gold / brushed titanium), Mission Rooms (`01`–`04`), encrypted `MemoryService` + local ONNX embeddings, `T3Tasks`, Composio OAuth, owner-linked Slack transport, `127.0.0.1:9783` loopback bridge. |
+| **OpenClicky** | `m3ta-a3y3-inT3LLiG3nc3/openclicky` | `merged` (Willow target retired) | 10-specialist fleet (`@Atlas`, `@Archivist`, `@Prism`, `@Relay`, `@Gage`, `@Forge`, `@Sentinel`, `@Ledger`, `@Context-Scribe`, `@Skill-Smith`), progressive 3-tier `SkillsBridge` (`~/.agents/skills`), `BuddyDictationManager` / `VoiceStudio` voice pipelines upgraded into `QB.ai` Willow Styles, `CircleSelect` freehand ray-cast snap geometry (`src/qbai-presence-notch.mjs`). |
+| **Roamies** | `m3ta-a3y3-inT3LLiG3nc3/Roamies` | `merged` (Willow target retired) | Living 7-state JARVIS / Qu3bii presence aura & 4 hologram looks, Game-Mode fullscreen/pointer-lock sidebar dock policy, Dynamic Notch Quick-Ask capsule (`#quick-ask-dialog`, `Cmd/Ctrl+Shift+Space`), and proactive commitment follow-through staged strictly under `QB (:9700)`. |
+| **Hover (ReflexDesk)** | `m3ta-a3y3-inT3LLiG3nc3/hover-tmw` | `merged-live-bridge` | Ephemeral loopback `reflexdesk` stdio MCP auto-bridge (`--auto-bridge-readonly`), 5-rung Path-of-Least-Resistance routing ladder receipts rendered live in `QB.ai` X-ray, native Rust `Origin::Mcp` 45s confirmation gate, password-vault & Incognito shields, and opt-in Web Audio soundfield receipt cues (`src/qbai-visual-guide.mjs`). |
+| **Freefall** | `m3ta-a3y3-inT3LLiG3nc3/freefall` | `retired-patterns-merged` (`:8766` retired) | Multi-badge numbered SVG Visual Guide callouts & collision-free card placement, `FrameGate` (`256x160` BT.601 luma delta detector), `OwnWindowFilter`, `SecureFieldMask`, fast planner/decision split, and `Cmd/Ctrl+Enter` Return-Key Send Guard absorbed into `QB.ai` (`src/qbai-visual-guide.mjs`). |
 
 ### 7 Piece-Part Layers Inside `QB.ai`
-1. **Capture & Window Hygiene:** `Hover reflexdesk` read-only bridge + `SecureFieldMask` + own-window exclusion (`capabilities.computer: false` by default).
+1. **Capture, `FrameGate` & Window Hygiene:** `src/qbai-visual-guide.mjs` (`FrameGate` `256x160` + `OwnWindowFilter` + `SecureFieldMask` + Vault/Incognito shields; built-in `capabilities.computer: false` by default).
 2. **Fast Triage & Routing Judge:** `Gemini Helium` / `Gemini 4 Hydrogen` + local `oMLX (:8000)` fast triage before escalating to flagship `Gemini 4 Neon`.
-3. **Super-Assistant Brain & Fleet:** `Qu3bii (QB)` (`http://127.0.0.1:9700`) + 10 seeded specialists + 4 pinned Mission Rooms.
+3. **Super-Assistant Brain, Living Presence & Fleet:** `Qu3bii (QB)` (`http://127.0.0.1:9700`) + `src/qbai-presence-notch.mjs` + 10 seeded specialists + 4 pinned Mission Rooms.
 4. **Voice Dictation, Scribe Edit & `QB.ai` Willow Styles:** `src/willow-styles.mjs` + `src/voice.mjs` + Composer Willow Style Bar + `GET /v1/willow-styles`.
-5. **5-Rung Path-of-Least-Resistance Tool Ladder:** `CLI / WorkspaceFiles -> Loopback MCP / Composio -> OpenKnowledge (:62625) Read-Only -> Hover AX Tree -> Sanitized Pixel + L3+ Visual Tap`.
-6. **Encrypted Memory, Knowledge Triad & 3-Tier Skills:** `MemoryService` + `~/M3TA-Vault` / `OpenKnowledge (:62625)` / `Notion` / `Tana` / `Paperclip (:3100)` + `SkillsBridge`.
+5. **5-Rung Routing Ladder, `CircleSelect` & Visual Guide:** `src/mcp-broker.mjs` + `src/xray.mjs` 5-Rung Receipts + CSP-safe Multi-Badge SVG Visual Guide + `POST /v1/circle-select-snap`.
+6. **Encrypted Memory, Knowledge Triad, Commitments & 3-Tier Skills:** `MemoryService` + `~/M3TA-Vault` / `OpenKnowledge (:62625)` / `Notion` / `Tana` / `Paperclip (:3100)` + `SkillsBridge` + `QB (:9700)` Commitment Staging.
 7. **QBAS Governance & Privacy Fence:** `QBAS (:8765)` hash-chained audit + `OpenFuse (:8797)` L3+ Visual Tap + standing holds (`revenue`, `posting`, `external_send`, `orbit`, `rerender`) + Human-Only Privacy Fence + strict `Th3 M3ta Way` vs `Meta Lotus Group` entity-tree isolation.
 
 ---
@@ -99,7 +99,7 @@ All styles target **`QB.ai` (`com.th3m3taway.qbai`)** exclusively. In `QB.ai`, t
   Rules:
   - Format spoken technical requests as concrete engineering specs with backticks around filenames, symbols, CLI flags, and ports.
   - Always write `127.0.0.1` instead of `localhost` for local M3ta-OS ports (`:9700`, `:8765`, `:8797`, `:8642`, `:3100`, `:62625`, `:9783`).
-  - Use repo-relative or `~/` paths (never machine-specific home paths).
+  - Use repo-relative or `~/` paths (never machine-specific home directory paths).
   - Include explicit test/verification expectations when spoken.
   Calibration Example:
   Spoken: "refactor local bridge dot m j s on port nine seven eight three to expose willow styles and run npm run check"
@@ -183,7 +183,7 @@ All styles target **`QB.ai` (`com.th3m3taway.qbai`)** exclusively. In `QB.ai`, t
 
 ## 3. Willow Personal Dictionary & Voice Shortcuts for `QB.ai`
 
-### Canonical Personal Dictionary Terms (`29` terms)
+### Canonical Personal Dictionary Terms (`30` terms)
 ```text
 QB.ai
 Qu3bii
@@ -218,7 +218,24 @@ oMLX
 ```
 
 ### Voice Shortcuts (`4` triggers)
-- **`"qb ship check"`** -> `Run the QB.ai ship gate: npm run check, bash scripts/verify-no-launchctl.sh, confirm QBAS (:8765) hash chain is valid, and verify zero machine home paths or PAYG keys.`
+- **`"qb ship check"`** -> `Run the QB.ai ship gate: npm run check, bash scripts/verify-no-launchctl.sh, confirm QBAS (:8765) hash chain is valid, and verify zero machine-specific home directory paths or PAYG keys.`
 - **`"qb hold check"`** -> `Stage as draft-only under QBAS (:8765) and OpenFuse (:8797) L3+ Visual Tap; keep standing holds (revenue, posting, external_send, orbit, rerender) active.`
 - **`"qb lane check"`** -> `Verify active ICM Lane privacy fence (exclude life-ops, 00-Inbox, 12-Personal-Command, 50-Private, 60-Archive) and enforce strict Th3 M3ta Way vs Meta Lotus Group tree isolation.`
 - **`"qb fleet triage"`** -> `@Atlas confirm surface topology, @Forge scope the implementation diff, and @Sentinel define the regression and guardrail checks for Qu3bii (QB) sign-off.`
+
+---
+
+## 4. Wave 2 & Wave 3 Capabilities Merged into `QB.ai`
+
+### Wave 2 — Living Presence, Notch Quick-Ask, `CircleSelect` & `QB (:9700)` Commitments (`src/qbai-presence-notch.mjs`)
+- **7-State Living Presence & 4 Hologram Looks:** `idle`, `listening`, `thinking`, `speaking`, `guiding`, `awaiting-visual-tap`, and `commitment-due` across `titanium-hex`, `jarvis-orb`, `notch-capsule`, and `akashic-prism`.
+- **Game-Mode Fullscreen Dock Policy:** Automatically transitions dock mode to `sidebar-game-mode` when an exclusive fullscreen application or pointer lock is active (`resolvePresenceDockMode`).
+- **Foreground Dynamic Notch Quick-Ask Capsule:** `<dialog id="quick-ask-dialog">` toggled via `#show-quick-ask` or `Cmd/Ctrl+Shift+Space` with `Cmd/Ctrl+Enter` Return-Key Send Guard and live `QB.ai` Willow Style formatting (`prepareNotchQuickAsk`).
+- **`CircleSelect` Ray-Cast Snap Geometry:** Freehand polygon containment (`circleSelectPathContains`), AX role weighting, speech-token overlap boosts, and AppKit/AX coordinate conversion (`resolveCircleSelectSnap`, `POST http://127.0.0.1:9783/v1/circle-select-snap`).
+- **Proactive Commitment Extractor (`QB :9700` Sole Scheduler):** `extractCommitmentsForQb` detects follow-up commitments from drafts/conversations and stages them strictly as disabled (`enabled: false`) `QB (:9700)` schedule proposals via `orbit:stage-commitments`, honoring the Human-Only Privacy Fence and Entity Tree Isolation.
+
+### Wave 3 — `FrameGate`, Privacy Shields, 5-Rung `Hover` X-ray Receipts & Multi-Badge Visual Guide (`src/qbai-visual-guide.mjs`)
+- **`FrameGate` (`256 x 160`):** Cell-centered BT.601 luma delta detector (`threshold = 6`) with accumulating baseline so unchanged frames emit `null` and localized UI changes emit exact `[x, y, width, height]` delta bounds.
+- **`OwnWindowFilter` & Desktop Privacy Shields:** Self-window exclusion (`chooseOwnWindowFilter`, `ownWindowFilterShows`), password-vault bundle blocking (`1Password`, `Bitwarden`, `Keychain`, `Apple Passwords`, `Dashlane`, `LastPass`), Incognito/Private window title blocking, and `AXSecureTextField` / API-key redaction masks (`evaluateDesktopPrivacyShields`).
+- **5-Rung `Hover` X-ray Receipts & Multi-Badge SVG Visual Guide:** Every X-ray tool trace in `src/xray.mjs` attaches `extractHoverInspectionReceipt`, rendering 5-Rung ladder badges, Vault/Incognito/SecureField shield alerts, and a collision-free numbered SVG Visual Guide (`placeCalloutCard`, `buildNumberedVisualGuide`, `renderVisualGuideSvg`) via CSP-safe `data:image/svg+xml` previews.
+- **Opt-In Web Audio Soundfield Receipts:** `playSoundfieldReceipt` is muted by default (`enabled: false`) and honors `prefers-reduced-motion: reduce`.

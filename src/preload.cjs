@@ -29,6 +29,8 @@ api.claudeStatus = () => invoke('orbit:claude-status');
 api.microphonePermission = () => invoke('orbit:microphone-permission');
 api.willowStyles = () => invoke('orbit:willow-styles');
 api.willowFormat = value => invoke('orbit:willow-format', value);
+api.circleSelectSnap = value => invoke('orbit:circle-select-snap', value);
+api.stageCommitments = value => invoke('orbit:stage-commitments', value);
 api.transcribeAudio = value => invoke('orbit:transcribe-audio', value);
 api.cancelTranscription = () => invoke('orbit:cancel-transcription');
 api.onVoiceProgress = cb => { const listener = (_e, value) => cb(value); ipcRenderer.on('orbit:voice-progress', listener); return () => ipcRenderer.removeListener('orbit:voice-progress', listener); };

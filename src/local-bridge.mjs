@@ -3,6 +3,10 @@ import { chmod, mkdir, open, rename, unlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import {
+  buildWave2PresenceSnapshot,
+  resolveCircleSelectSnap,
+} from './qbai-presence-notch.mjs';
+import {
   RetiredWillowTargetError,
   assertSupportedWillowTarget,
   exportWillowStylePack,
@@ -269,6 +273,56 @@ export async function startLocalBridge({
         ok: true,
         willowStyles: exportWillowStylePack(),
       });
+      return;
+    }
+
+    if (pathname === '/v1/presence') {
+      if (req.method !== 'GET') {
+        sendJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED', error: 'Use GET /v1/presence.' });
+        return;
+      }
+      const health = (typeof getHealth === 'function' ? await getHealth() : {}) || {};
+      sendJson(res, 200, {
+        ok: true,
+        presence: buildWave2PresenceSnapshot({
+          streaming: Number(health.activeTasks || 0) > 0,
+          pendingL3Approvals: Number(health.pendingL3Approvals || 0),
+        }),
+      });
+      return;
+    }
+
+    if (pathname === '/v1/circle-select-snap') {
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED', error: 'Use POST /v1/circle-select-snap.' });
+        return;
+      }
+      let rawBody;
+      try {
+        rawBody = await readBoundedBody(req, LOCAL_BRIDGE_MAX_BODY_BYTES);
+      } catch (error) {
+        if (error?.code === 'PAYLOAD_TOO_LARGE') {
+          sendJson(res, 413, { ok: false, code: 'PAYLOAD_TOO_LARGE', error: error.message });
+          req.destroy();
+          return;
+        }
+        sendJson(res, 400, { ok: false, code: 'BAD_REQUEST', error: 'Failed to read request body.' });
+        return;
+      }
+      let body;
+      try {
+        body = JSON.parse(rawBody);
+      } catch {
+        sendJson(res, 400, { ok: false, code: 'INVALID_JSON', error: 'Request body must be valid JSON.' });
+        return;
+      }
+      const snap = resolveCircleSelectSnap({
+        pathPoints: Array.isArray(body?.pathPoints) ? body.pathPoints : [],
+        candidates: Array.isArray(body?.candidates) ? body.candidates : [],
+        speechText: typeof body?.speechText === 'string' ? body.speechText : '',
+        screenBounds: body?.screenBounds || null,
+      });
+      sendJson(res, 200, { ok: true, snap });
       return;
     }
 

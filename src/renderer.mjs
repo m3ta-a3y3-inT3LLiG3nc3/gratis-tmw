@@ -16,6 +16,7 @@ import { setupVoiceInput } from './voice-ui.mjs';
 import { setupCreateBot } from './create-bot-ui.mjs';
 import { setupSelects } from './select-ui.mjs';
 import { setupCommandCenter } from './command-center-ui.mjs';
+import { derivePresenceState, extractCommitmentsForQb, prepareNotchQuickAsk } from './qbai-presence-notch.mjs';
 import { resolveWillowStyle } from './willow-styles.mjs';
 const $ = id => document.getElementById(id);
 const api = window.orbit;
@@ -447,6 +448,41 @@ function syncWillowStyleBar() {
   }
   const { style, selectedText } = resolveComposerWillow();
   badge.dataset.kind = style.kind;
+
+  // Live Wave 2 Presence Orb & Commitment Detector
+  const promptVal = $('prompt')?.value || '';
+  let detectedCommitments = [];
+  try {
+    detectedCommitments = extractCommitmentsForQb(promptVal);
+  } catch {
+    detectedCommitments = [];
+  }
+  const stageBtn = $('willow-stage-commitments');
+  if (stageBtn) {
+    stageBtn.hidden = detectedCommitments.length === 0;
+    if (detectedCommitments.length > 0 && stageBtn.dataset.copied !== 'true') {
+      stageBtn.textContent = `Stage ${detectedCommitments.length} Commitment${detectedCommitments.length === 1 ? '' : 's'} (QB :9700)`;
+    }
+  }
+  const presenceBtn = $('show-quick-ask');
+  const presenceLabel = $('qbai-presence-label');
+  if (presenceBtn && presenceLabel) {
+    const pState = derivePresenceState({
+      voiceActive: Boolean(voiceInput?.active),
+      streaming: isStreaming(),
+      dueCommitments: detectedCommitments.length,
+    });
+    presenceBtn.dataset.presence = pState.id;
+    presenceLabel.textContent =
+      pState.id === 'listening'
+        ? 'QB.ai · Listening'
+        : pState.id === 'thinking'
+          ? 'QB.ai · Synthesizing'
+          : pState.id === 'commitment-due'
+            ? 'QB.ai · Commitment Ready'
+            : 'QB.ai · Quick-Ask';
+  }
+
   if ($('willow-copy-style')?.dataset.copied === 'true') return;
   const selHint = style.kind === 'edit' && selectedText.trim() ? ` · ${selectedText.length} chars selected` : '';
   badge.textContent = `${style.name}${selHint}`;
@@ -493,6 +529,114 @@ if ($('willow-copy-style')) {
     }
   };
 }
+if ($('willow-stage-commitments')) {
+  $('willow-stage-commitments').onclick = async () => {
+    const btn = $('willow-stage-commitments');
+    const badge = $('willow-active-badge');
+    try {
+      const res = await api.stageCommitments({ text: $('prompt')?.value || '' });
+      btn.dataset.copied = 'true';
+      btn.textContent = `Staged ${res.count} via QB (:9700)!`;
+      if (badge) badge.textContent = `Staged ${res.count} draft commitment(s) via QB (:9700)`;
+      setTimeout(() => {
+        btn.dataset.copied = 'false';
+        syncWillowStyleBar();
+      }, 2200);
+    } catch (error) {
+      notice(error);
+    }
+  };
+}
+
+function openQuickAskCapsule() {
+  const dlg = $('quick-ask-dialog');
+  if (!dlg || dlg.open) return;
+  const seatSelect = $('quick-ask-seat');
+  if (seatSelect && state?.bots?.length) {
+    seatSelect.replaceChildren(
+      ...state.bots.map(b => {
+        const opt = document.createElement('option');
+        opt.value = b.id;
+        opt.textContent = b.name;
+        opt.selected = b.id === state.activeBotId;
+        return opt;
+      }),
+    );
+  }
+  const savedLook = localStorage.getItem('qbai-presence-look') || 'titanium-hex';
+  if ($('quick-ask-look')) $('quick-ask-look').value = savedLook;
+  if ($('quick-ask-error')) $('quick-ask-error').hidden = true;
+  if ($('quick-ask-input')) $('quick-ask-input').value = '';
+  dlg.showModal();
+  $('quick-ask-input')?.focus();
+}
+
+if ($('show-quick-ask')) {
+  $('show-quick-ask').onclick = () => openQuickAskCapsule();
+}
+document.addEventListener('keydown', event => {
+  if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.code === 'Space') {
+    event.preventDefault();
+    if ($('quick-ask-dialog')?.open) $('quick-ask-dialog').close();
+    else openQuickAskCapsule();
+  }
+});
+$('quick-ask-look')?.addEventListener('change', e => {
+  localStorage.setItem('qbai-presence-look', e.target.value || 'titanium-hex');
+});
+$('quick-ask-input')?.addEventListener('input', () => {
+  const text = $('quick-ask-input').value;
+  const seatId = $('quick-ask-seat')?.value;
+  const targetBot = state?.bots?.find(b => b.id === seatId) || null;
+  const preview = $('quick-ask-preview');
+  if (!preview) return;
+  if (!text.trim()) {
+    preview.textContent = 'Willow Prompt Style active · Zero background launchctl daemons.';
+    return;
+  }
+  try {
+    const prepared = prepareNotchQuickAsk(text, {
+      targetSeat: targetBot?.name || 'Qu3bii (QB)',
+      bot: targetBot,
+    });
+    preview.textContent = `${prepared.willowStyleName} -> ${prepared.styledPrompt}`;
+  } catch (err) {
+    preview.textContent = String(err?.message || err);
+  }
+});
+$('quick-ask-input')?.addEventListener('keydown', event => {
+  // Freefall-style Return-Key Send Guard: plain Enter inserts newline; Cmd/Ctrl+Enter dispatches.
+  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+    event.preventDefault();
+    $('quick-ask-form')?.requestSubmit();
+  }
+});
+$('quick-ask-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const errEl = $('quick-ask-error');
+  if (errEl) errEl.hidden = true;
+  try {
+    const seatId = $('quick-ask-seat')?.value || state?.activeBotId;
+    const targetBot = state?.bots?.find(b => b.id === seatId) || null;
+    const prepared = prepareNotchQuickAsk($('quick-ask-input')?.value || '', {
+      targetSeat: targetBot?.name || 'Qu3bii (QB)',
+      bot: targetBot,
+    });
+    $('quick-ask-dialog')?.close();
+    commandCenterUI?.close();
+    if (seatId && seatId !== state?.activeBotId) {
+      await navigate(() => api.selectBot({ id: seatId }));
+    }
+    homeVisible = false;
+    updateView();
+    await submitMessage(prepared.styledPrompt);
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = String(err?.message || err);
+      errEl.hidden = false;
+    }
+  }
+});
 
 voiceInput = setupVoiceInput({
   api, notice, isBusy: isStreaming, onStateChange: refreshComposer,

@@ -702,10 +702,12 @@ export function setupCommandCenter({ api, getState, onSelectBot, onCloseWorkspac
       node('span', 'cc-panel-kicker', '08 · QB.ai Super-Assistant Upgrade & Willow Voice Engine'),
       node('h2', null, 'QB.ai Willow Styles & 5-App Convergence'),
     );
+    const presenceLabel = data?.presence?.state?.label || 'Ready · Standing By';
     const headRight = node('div', 'cc-banner-controls');
     headRight.append(
+      pill(`Presence: ${presenceLabel}`, 'gold'),
       pill(`${targets.length} QB.ai Targets · ${targets.length * 2} Styles`, 'gold'),
-      pill('OpenClicky & Roamies Retired -> QB.ai', 'info'),
+      pill('Waves 1–3 Merged · OpenClicky/Roamies Retired', 'info'),
       makeCopyButton(
         'Copy Full Willow Pack JSON',
         () => JSON.stringify(willow, null, 2),
@@ -730,13 +732,15 @@ export function setupCommandCenter({ api, getState, onSelectBot, onCloseWorkspac
       btn.setAttribute('role', 'tab');
       const selected = activeWillowTab === tab.id;
       btn.setAttribute('aria-selected', String(selected));
-      btn.setAttribute('aria-controls', `cc-willow-panel-${tab.id}`);
       btn.tabIndex = selected ? 0 : -1;
-      btn.onclick = () => {
-        activeWillowTab = tab.id;
+      const activateTab = nextId => {
+        activeWillowTab = nextId;
         renderSnapshot(snapshot || data || {});
-        document.getElementById(`cc-willow-tab-${tab.id}`)?.focus();
+        const nextEl = document.getElementById(`cc-willow-tab-${nextId}`);
+        nextEl?.focus();
+        nextEl?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
       };
+      btn.onclick = () => activateTab(tab.id);
       btn.onkeydown = event => {
         let nextIdx = null;
         if (event.key === 'ArrowRight') nextIdx = (idx + 1) % tabDefs.length;
@@ -745,9 +749,7 @@ export function setupCommandCenter({ api, getState, onSelectBot, onCloseWorkspac
         else if (event.key === 'End') nextIdx = tabDefs.length - 1;
         if (nextIdx !== null) {
           event.preventDefault();
-          activeWillowTab = tabDefs[nextIdx].id;
-          renderSnapshot(snapshot || data || {});
-          document.getElementById(`cc-willow-tab-${tabDefs[nextIdx].id}`)?.focus();
+          activateTab(tabDefs[nextIdx].id);
         }
       };
       return btn;

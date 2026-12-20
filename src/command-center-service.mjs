@@ -23,6 +23,7 @@ import {
 } from './qbas-bridge.mjs';
 import { validateTiming } from './schedules.mjs';
 import { buildQbaiConvergenceSnapshot } from './qbai-convergence.mjs';
+import { buildWave2PresenceSnapshot } from './qbai-presence-notch.mjs';
 import { exportWillowStylePack } from './willow-styles.mjs';
 
 const BYTES_PER_GB = 1024 ** 3;
@@ -776,6 +777,21 @@ export class CommandCenterService {
         assistant: 'Qu3bii (QB)',
         bundleId: 'com.th3m3taway.qbai',
       },
+      presence: buildWave2PresenceSnapshot({
+        pendingL3Approvals: l3VisualTapCount,
+        streaming: Boolean(this.service?.tasks?.size),
+        dueCommitments: await (async () => {
+          if (!this.qbScheduleQueuePath) return 0;
+          try {
+            const parsed = JSON.parse(await readFile(this.qbScheduleQueuePath, 'utf8'));
+            return Array.isArray(parsed?.proposals)
+              ? parsed.proposals.filter(p => p && p.enabled === false).length
+              : 0;
+          } catch {
+            return 0;
+          }
+        })(),
+      }),
       willowStyles: exportWillowStylePack(),
       convergence: buildQbaiConvergenceSnapshot(),
     };
@@ -852,7 +868,7 @@ export class CommandCenterService {
       throw new Error('Schedule proposal must be an object.');
     }
 
-    const title = String(scheduleInput.title || '').trim();
+    const title = String(scheduleInput.title || scheduleInput.name || '').trim();
     const prompt = String(scheduleInput.prompt || scheduleInput.task || '').trim();
     if (!title || !prompt) {
       throw new Error('QB (:9700) schedule proposal requires non-empty title and prompt.');
