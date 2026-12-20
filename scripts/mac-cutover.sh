@@ -13,7 +13,8 @@ set -euo pipefail
 #   - Pre-removal Timon export, dated backup, SHA-256 manifest, and Th3 M3ta Way / Meta Lotus Group tree split
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+REPO_ROOT="${MAC_CUTOVER_REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
+HOST_OS="${MAC_CUTOVER_UNAME_S:-$(uname -s)}"
 
 RUN_PREFLIGHT=0
 RUN_EXPORT_TIMON=0
@@ -22,9 +23,13 @@ RUN_VERIFY_CUTOVER=0
 DRY_RUN=0
 BUILD_MAC_APP=0
 
+TIMON_DIR_EXPLICIT=0
+if [[ -n "${TIMON_DIR:-}" ]]; then
+  TIMON_DIR_EXPLICIT=1
+fi
 TIMON_DIR="${TIMON_DIR:-${HOME}/.timon}"
 GRATIS_DATA_DIR="${GRATIS_DATA_DIR:-${HOME}/Library/Application Support/M3ta-OS Gratis}"
-if [[ "$(uname -s)" != "Darwin" && "${GRATIS_DATA_DIR}" == *"/Library/Application Support/"* ]]; then
+if [[ "${HOST_OS}" != "Darwin" && "${GRATIS_DATA_DIR}" == *"/Library/Application Support/"* ]]; then
   GRATIS_DATA_DIR="${HOME}/.cache/m3ta-os-gratis-data"
 fi
 ICM_INGEST_DIR="${ICM_INGEST_DIR:-${GRATIS_DATA_DIR}/timon-icm-ingest}"
@@ -56,7 +61,7 @@ Options:
   --timon-dir <dir>      Source Timon directory (default: $HOME/.timon)
   --icm-out <dir>        Structured ICM ingest output directory
   --backup-dir <dir>     Optional parent directory for dated pre-removal Timon backup
-  --build-app            Build macOS .app bundle (npm run dist:mac) during --bringup
+  --build-app            Build macOS .app bundle (npm run package:mac) during --bringup
   --dry-run              Run non-destructive checks without writing backups or launching Electron
   -h, --help             Show this help message
 EOF
@@ -90,6 +95,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --timon-dir)
       TIMON_DIR="${2:?--timon-dir requires a path}"
+      TIMON_DIR_EXPLICIT=1
       shift 2
       ;;
     --icm-out)
@@ -139,9 +145,49 @@ probe_loopback_port() {
 check_ram_guard() {
   node -e '
     const os = require("node:os");
+    const { execFileSync } = require("node:child_process");
     const GB = 1024 ** 3;
-    const total = os.totalmem();
-    const free = os.freemem();
+    const platform = process.env.MAC_CUTOVER_PLATFORM_OVERRIDE || process.platform;
+    const total = Number(process.env.MAC_CUTOVER_TOTALMEM_BYTES) || os.totalmem();
+    let free =
+      process.env.MAC_CUTOVER_FREEMEM_BYTES !== undefined
+        ? Number(process.env.MAC_CUTOVER_FREEMEM_BYTES)
+        : os.freemem();
+    let source = "os.freemem";
+
+    if (platform === "darwin") {
+      try {
+        const vmStatBin = process.env.MAC_CUTOVER_VM_STAT_BIN || "/usr/bin/vm_stat";
+        const out = execFileSync(vmStatBin, [], { encoding: "utf8", timeout: 2000 });
+        const pageMatch = /page size of\s+(\d+)\s+bytes/i.exec(out);
+        if (pageMatch) {
+          const pageSize = Number(pageMatch[1]);
+          if (Number.isFinite(pageSize) && pageSize > 0) {
+            const pages = { free: 0, inactive: 0, speculative: 0, purgeable: 0 };
+            const matchedKinds = new Set();
+            for (const line of out.split(/\r?\n/)) {
+              const m = /^\s*Pages\s+(free|inactive|speculative|purgeable)\s*:\s*(\d+)/i.exec(line);
+              if (m) {
+                const kind = m[1].toLowerCase();
+                pages[kind] = Number(m[2]) || 0;
+                matchedKinds.add(kind);
+              }
+            }
+            if (matchedKinds.has("free")) {
+              const available =
+                (pages.free + pages.inactive + pages.speculative + pages.purgeable) * pageSize;
+              if (Number.isFinite(available) && available >= 0) {
+                free = Math.min(total, available);
+                source = "vm_stat";
+              }
+            }
+          }
+        }
+      } catch {
+        // Fall back to os.freemem() when /usr/bin/vm_stat fails
+      }
+    }
+
     const used = Math.max(0, total - free);
     const totalGb = (total / GB).toFixed(2);
     const usedGb = (used / GB).toFixed(2);
@@ -150,7 +196,7 @@ check_ram_guard() {
     const ceilingBytes = is48Class ? 38 * GB : Math.min(38 * GB, Math.floor(total * (38 / 48)));
     const minFreeBytes = is48Class ? 10 * GB : Math.floor(total * (10 / 48));
     const ok = used <= ceilingBytes && free >= minFreeBytes;
-    console.log(`[RAM-GUARD] total=${totalGb}GB used=${usedGb}GB free=${freeGb}GB ceiling=38GB min_headroom=10GB within_ceiling=${ok}`);
+    console.log(`[RAM-GUARD] total=${totalGb}GB used=${usedGb}GB free=${freeGb}GB source=${source} ceiling=38GB min_headroom=10GB within_ceiling=${ok}`);
     process.exit(ok ? 0 : 1);
   '
 }
@@ -282,22 +328,38 @@ if [[ "${RUN_PREFLIGHT}" -eq 1 ]]; then
 fi
 
 if [[ "${RUN_EXPORT_TIMON}" -eq 1 ]]; then
-  echo "=== Exporting & Ingesting Timon into ICM (${TIMON_DIR} -> ${ICM_INGEST_DIR}) ==="
-  EXPORT_ARGS=(
-    "${REPO_ROOT}/scripts/export-ingest-timon.mjs"
-    --timon-dir "${TIMON_DIR}"
-    --icm-out "${ICM_INGEST_DIR}"
-    --gratis-data-dir "${GRATIS_DATA_DIR}"
-  )
-  if [[ -n "${TIMON_BACKUP_DIR}" ]]; then
-    EXPORT_ARGS+=(--backup-dir "${TIMON_BACKUP_DIR}")
-  fi
-  if [[ "${DRY_RUN}" -eq 1 ]]; then
-    EXPORT_ARGS+=(--dry-run)
-  fi
-  node "${EXPORT_ARGS[@]}"
-  if [[ "${DRY_RUN}" -eq 0 ]]; then
-    verify_timon_manifest
+  if [[ ! -d "${TIMON_DIR}" ]]; then
+    if [[ "${TIMON_DIR_EXPLICIT}" -eq 1 ]]; then
+      echo "[TIMON-INGEST] ERROR: Timon directory not found at '${TIMON_DIR}'." >&2
+      echo "[TIMON-INGEST] Pass an existing Timon directory via --timon-dir <path>." >&2
+      exit 1
+    fi
+    echo "[TIMON-INGEST] Notice: '${TIMON_DIR}' does not exist (Timon may be stored elsewhere or already archived)." >&2
+    echo "[TIMON-INGEST] Pass --timon-dir <path> to export and ingest Timon from a custom location." >&2
+    if [[ "${RUN_PREFLIGHT}" -eq 0 && "${RUN_BRINGUP}" -eq 0 && "${RUN_VERIFY_CUTOVER}" -eq 0 ]]; then
+      exit 1
+    fi
+    if [[ "${DRY_RUN}" -eq 0 ]]; then
+      verify_timon_manifest || true
+    fi
+  else
+    echo "=== Exporting & Ingesting Timon into ICM (${TIMON_DIR} -> ${ICM_INGEST_DIR}) ==="
+    EXPORT_ARGS=(
+      "${REPO_ROOT}/scripts/export-ingest-timon.mjs"
+      --timon-dir "${TIMON_DIR}"
+      --icm-out "${ICM_INGEST_DIR}"
+      --gratis-data-dir "${GRATIS_DATA_DIR}"
+    )
+    if [[ -n "${TIMON_BACKUP_DIR}" ]]; then
+      EXPORT_ARGS+=(--backup-dir "${TIMON_BACKUP_DIR}")
+    fi
+    if [[ "${DRY_RUN}" -eq 1 ]]; then
+      EXPORT_ARGS+=(--dry-run)
+    fi
+    node "${EXPORT_ARGS[@]}"
+    if [[ "${DRY_RUN}" -eq 0 ]]; then
+      verify_timon_manifest
+    fi
   fi
 fi
 
@@ -306,14 +368,28 @@ if [[ "${RUN_BRINGUP}" -eq 1 ]]; then
   (cd "${REPO_ROOT}" && node scripts/verify-public.mjs)
   bash "${REPO_ROOT}/scripts/verify-no-launchctl.sh" --repo "${REPO_ROOT}"
 
-  if [[ "${BUILD_MAC_APP}" -eq 1 && "${DRY_RUN}" -eq 0 ]]; then
-    (cd "${REPO_ROOT}" && npm run dist:mac)
+  if [[ "${DRY_RUN}" -eq 0 ]]; then
+    if [[ ! -f "${REPO_ROOT}/node_modules/electron/path.txt" && -f "${REPO_ROOT}/node_modules/electron/install.js" ]]; then
+      echo "[BRINGUP] node_modules/electron/path.txt missing after npm ci; running Electron installer..."
+      (cd "${REPO_ROOT}" && node ./node_modules/electron/install.js)
+    fi
+    if [[ ! -d "${REPO_ROOT}/node_modules/onnxruntime-node/bin" && ( -f "${REPO_ROOT}/node_modules/onnxruntime-node/script/install.js" || -f "${REPO_ROOT}/node_modules/onnxruntime-node/script/install" ) ]]; then
+      echo "[BRINGUP] node_modules/onnxruntime-node/bin missing; running ONNX Runtime installer..."
+      (cd "${REPO_ROOT}" && node ./node_modules/onnxruntime-node/script/install)
+    fi
   fi
 
+  if [[ "${BUILD_MAC_APP}" -eq 1 && "${DRY_RUN}" -eq 0 ]]; then
+    (cd "${REPO_ROOT}" && npm run package:mac)
+  fi
+
+  MAC_ARCH="$(node -p process.arch)"
+  MAC_APP_BUNDLE="${REPO_ROOT}/release/M3ta-OS Gratis-darwin-${MAC_ARCH}/M3ta-OS Gratis.app"
+
   if [[ "${DRY_RUN}" -eq 0 && "${GRATIS_SKIP_ELECTRON_LAUNCH:-0}" != "1" ]]; then
-    if [[ "$(uname -s)" == "Darwin" && -d "${REPO_ROOT}/release/mac-arm64/M3ta-OS Gratis.app" ]]; then
-      open -a "${REPO_ROOT}/release/mac-arm64/M3ta-OS Gratis.app"
-      echo "[OK] Launched M3ta-OS Gratis.app (foreground app, zero launchctl daemons)."
+    if [[ "${HOST_OS}" == "Darwin" && -d "${MAC_APP_BUNDLE}" ]]; then
+      open -a "${MAC_APP_BUNDLE}"
+      echo "[OK] Launched M3ta-OS Gratis.app (${MAC_APP_BUNDLE}, foreground app, zero launchctl daemons)."
     else
       (cd "${REPO_ROOT}" && nohup npx electron . >/dev/null 2>&1 &)
       echo "[OK] Launched M3ta-OS Gratis via Electron (foreground process, zero launchctl daemons)."
@@ -334,6 +410,9 @@ if [[ "${RUN_VERIFY_CUTOVER}" -eq 1 ]]; then
     exit 0
   else
     echo "GO_FOR_TIMON_REMOVAL=false"
+    if [[ "${TIMON_EXPORT_OK}" -eq 0 && ! -d "${TIMON_DIR}" ]]; then
+      echo "Hint: '${TIMON_DIR}' was not found; pass --timon-dir <path> if Timon is stored elsewhere." >&2
+    fi
     echo "Cutover gate incomplete: launchctl=${NO_LAUNCHCTL_OK} ports=${ALL_PORTS_ONLINE} ram=${RAM_GUARD_OK} hover=${HOVER_OK} timon_export=${TIMON_EXPORT_OK}" >&2
     exit 1
   fi

@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { getClaudeStatus as defaultGetClaudeStatus } from './claude-backend.mjs';
 import { getCodexStatus as defaultGetCodexStatus } from './codex-client.mjs';
 import { getGeminiStatus as defaultGetGeminiStatus } from './gemini-client.mjs';
@@ -182,14 +184,89 @@ async function atomicWriteJsonSecure(filePath, data) {
   }
 }
 
-function defaultHostMemoryProbe() {
+const execFileAsync = promisify(execFile);
+
+async function defaultRunVmStat(vmStatPath = '/usr/bin/vm_stat') {
+  const { stdout } = await execFileAsync(vmStatPath, [], {
+    encoding: 'utf8',
+    timeout: 1500,
+    maxBuffer: 256 * 1024,
+  });
+  return stdout;
+}
+
+export function parseDarwinVmStatAvailableBytes(vmStatText, totalBytes = Infinity) {
+  if (typeof vmStatText !== 'string' || !vmStatText.trim()) return null;
+  const pageSizeMatch = /page size of\s+(\d+)\s+bytes/i.exec(vmStatText);
+  if (!pageSizeMatch) return null;
+  const pageSize = Number(pageSizeMatch[1]);
+  if (!Number.isFinite(pageSize) || pageSize <= 0) return null;
+
+  const pagesByKind = {
+    free: 0,
+    inactive: 0,
+    speculative: 0,
+    purgeable: 0,
+  };
+  const matchedKinds = new Set();
+  for (const line of vmStatText.split(/\r?\n/)) {
+    const match = /^\s*Pages\s+(free|inactive|speculative|purgeable)\s*:\s*(\d+)/i.exec(line);
+    if (match) {
+      const kind = match[1].toLowerCase();
+      const count = Number(match[2]);
+      if (Number.isFinite(count) && count >= 0) {
+        pagesByKind[kind] = count;
+        matchedKinds.add(kind);
+      }
+    }
+  }
+  if (!matchedKinds.has('free')) return null;
+
+  const availableBytes =
+    (pagesByKind.free +
+      pagesByKind.inactive +
+      pagesByKind.speculative +
+      pagesByKind.purgeable) *
+    pageSize;
+  if (!Number.isFinite(availableBytes) || availableBytes < 0) return null;
+  return Number.isFinite(totalBytes) && totalBytes > 0
+    ? Math.min(totalBytes, availableBytes)
+    : availableBytes;
+}
+
+export async function defaultHostMemoryProbe({
+  platform = process.platform,
+  totalmem = () => os.totalmem(),
+  freemem = () => os.freemem(),
+  runVmStat = defaultRunVmStat,
+} = {}) {
+  const totalBytes = totalmem();
+  const rawFreeBytes = freemem();
+  if (platform === 'darwin') {
+    try {
+      const vmStatOutput = await runVmStat();
+      const availableBytes = parseDarwinVmStatAvailableBytes(vmStatOutput, totalBytes);
+      if (availableBytes !== null) {
+        return {
+          totalBytes,
+          freeBytes: availableBytes,
+          rawFreeBytes,
+          source: 'vm_stat',
+        };
+      }
+    } catch {
+      // Fall back to os.freemem() when /usr/bin/vm_stat is unavailable or fails
+    }
+  }
   return {
-    totalBytes: os.totalmem(),
-    freeBytes: os.freemem(),
+    totalBytes,
+    freeBytes: rawFreeBytes,
+    rawFreeBytes,
+    source: 'os.freemem',
   };
 }
 
-function evaluateRamGuard({ totalBytes, freeBytes }) {
+export function evaluateRamGuard({ totalBytes, freeBytes, rawFreeBytes, source } = {}) {
   const safeTotal = Math.max(1, Number(totalBytes) || 0);
   const safeFree = Math.max(0, Math.min(safeTotal, Number(freeBytes) || 0));
   const hostUsedBytes = Math.max(0, safeTotal - safeFree);
@@ -227,6 +304,10 @@ function evaluateRamGuard({ totalBytes, freeBytes }) {
     hostTotalBytes: safeTotal,
     hostUsedBytes,
     hostFreeBytes: safeFree,
+    ...(Number.isFinite(rawFreeBytes)
+      ? { hostRawFreeBytes: Math.max(0, Number(rawFreeBytes)) }
+      : {}),
+    ...(source ? { memorySource: source } : {}),
     hostTotalGb,
     hostUsedGb,
     hostFreeGb,
@@ -237,6 +318,20 @@ function evaluateRamGuard({ totalBytes, freeBytes }) {
     withinCeiling,
     status,
   };
+}
+
+export async function sampleRamGuard({
+  memoryProbe,
+  platform = process.platform,
+  totalmem = () => os.totalmem(),
+  freemem = () => os.freemem(),
+  runVmStat = defaultRunVmStat,
+} = {}) {
+  const sample =
+    typeof memoryProbe === 'function'
+      ? await memoryProbe()
+      : await defaultHostMemoryProbe({ platform, totalmem, freemem, runVmStat });
+  return evaluateRamGuard(sample);
 }
 
 function coerceLaneSelection(rawLaneId) {
@@ -475,7 +570,7 @@ export class CommandCenterService {
       this.service?.state?.settings?.baseUrl || 'http://127.0.0.1:8000/v1'
     ).replace(/\/+$/, '');
 
-    const ramGuard = evaluateRamGuard(this.memoryProbe());
+    const ramGuard = await sampleRamGuard({ memoryProbe: this.memoryProbe });
 
     return {
       theme: COMMAND_CENTER_THEME,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -13,6 +13,8 @@ import {
   CommandCenterService,
   ENTITY_TREES,
   ICM_LANES,
+  parseDarwinVmStatAvailableBytes,
+  sampleRamGuard,
 } from '../src/command-center-service.mjs';
 import { McpBroker } from '../src/mcp-broker.mjs';
 import { EntityTreeIsolationError, PrivacyFenceError } from '../src/privacy-fence.mjs';
@@ -609,3 +611,233 @@ test('exportIngestTimon backs up Timon, scrubs secrets, quarantines restricted l
   );
   assert.match(cutoverPass.stdout, /GO_FOR_TIMON_REMOVAL=true/);
 });
+
+test('sampleRamGuard and parseDarwinVmStatAvailableBytes account for Darwin vm_stat reclaimable pages and fall back to os.freemem()', async () => {
+  // 48 GB Apple Silicon Mac where os.freemem() is only 0.5 GB (32768 * 16384),
+  // while inactive + speculative + purgeable bring total available headroom to 30.0 GB (1,966,080 pages * 16384).
+  const vmStat48GbHealthy = [
+    'Mach Virtual Memory Statistics: (page size of 16384 bytes)',
+    'Pages free:                               32768.',
+    'Pages active:                            786432.',
+    'Pages inactive:                         1638400.',
+    'Pages speculative:                        32768.',
+    'Pages throttled:                              0.',
+    'Pages wired down:                        393216.',
+    'Pages purgeable:                         262144.',
+    '"Translation faults":                 184920123.',
+  ].join('\n');
+
+  const parsedAvailable = parseDarwinVmStatAvailableBytes(vmStat48GbHealthy, 48 * GB);
+  assert.equal(parsedAvailable, 30 * GB);
+  assert.equal(parseDarwinVmStatAvailableBytes('not vm_stat output', 48 * GB), null);
+
+  const darwinOk = await sampleRamGuard({
+    platform: 'darwin',
+    totalmem: () => 48 * GB,
+    freemem: () => 0.5 * GB,
+    runVmStat: async () => vmStat48GbHealthy,
+  });
+  assert.equal(darwinOk.withinCeiling, true);
+  assert.equal(darwinOk.status, 'ok');
+  assert.equal(darwinOk.memorySource, 'vm_stat');
+  assert.equal(darwinOk.hostFreeGb, 30);
+  assert.equal(darwinOk.hostUsedGb, 18);
+
+  // If vm_stat fails on Darwin, falls back cleanly to os.freemem()
+  const darwinFallback = await sampleRamGuard({
+    platform: 'darwin',
+    totalmem: () => 48 * GB,
+    freemem: () => 0.5 * GB,
+    runVmStat: async () => {
+      throw new Error('vm_stat unavailable');
+    },
+  });
+  assert.equal(darwinFallback.memorySource, 'os.freemem');
+  assert.equal(darwinFallback.withinCeiling, false);
+  assert.equal(darwinFallback.status, 'critical');
+
+  // On Linux, never calls runVmStat and uses os.freemem()
+  let vmStatCalledOnLinux = false;
+  const linuxSample = await sampleRamGuard({
+    platform: 'linux',
+    totalmem: () => 48 * GB,
+    freemem: () => 22 * GB,
+    runVmStat: async () => {
+      vmStatCalledOnLinux = true;
+      return vmStat48GbHealthy;
+    },
+  });
+  assert.equal(vmStatCalledOnLinux, false);
+  assert.equal(linuxSample.memorySource, 'os.freemem');
+  assert.equal(linuxSample.withinCeiling, true);
+  assert.equal(linuxSample.status, 'ok');
+});
+
+test('mac-cutover.sh handles Darwin vm_stat RAM Guard, package:mac + native binary bootstrap + app launch, and missing ~/.timon guidance', async t => {
+  const root = await makeTempDir(t, 'gratis-mac-hotfix-');
+  const cutoverScript = path.join(REPO_ROOT, 'scripts', 'mac-cutover.sh');
+
+  // 1. Help output uses npm run package:mac (never dist:mac)
+  const helpOut = await execFileAsync('bash', [cutoverScript, '--help']);
+  assert.match(helpOut.stdout, /npm run package:mac/);
+  assert.doesNotMatch(helpOut.stdout, /dist:mac/);
+
+  // 2. Missing $HOME/.timon prints clear --timon-dir <path> instructions instead of an unhandled Node crash
+  const emptyHome = path.join(root, 'home-without-timon');
+  await mkdir(emptyHome, { recursive: true });
+  await assert.rejects(
+    () =>
+      execFileAsync('bash', [cutoverScript, '--export-timon'], {
+        env: {
+          ...process.env,
+          HOME: emptyHome,
+        },
+      }),
+    err => {
+      const combined = `${err.stdout}\n${err.stderr}`;
+      assert.match(combined, /--timon-dir <path>/);
+      assert.doesNotMatch(combined, /TIMON_DIR_NOT_FOUND/);
+      return true;
+    },
+  );
+
+  // 3. Darwin check_ram_guard passes on 48 GB Mac with 0.5 GB os.freemem() when vm_stat reports 30 GB cache headroom
+  const mockBinDir = path.join(root, 'mock-bin');
+  await mkdir(mockBinDir, { recursive: true });
+  const mockVmStat = path.join(mockBinDir, 'vm_stat');
+  await writeFile(
+    mockVmStat,
+    [
+      '#!/usr/bin/env bash',
+      'cat <<EOF',
+      'Mach Virtual Memory Statistics: (page size of 16384 bytes)',
+      'Pages free:                               32768.',
+      'Pages active:                            786432.',
+      'Pages inactive:                         1638400.',
+      'Pages speculative:                        32768.',
+      'Pages purgeable:                         262144.',
+      'EOF',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  await chmod(mockVmStat, 0o755);
+
+  const preflightDarwin = await execFileAsync('bash', [cutoverScript, '--preflight'], {
+    env: {
+      ...process.env,
+      HOME: emptyHome,
+      VERIFY_NO_LAUNCHCTL_HOME: emptyHome,
+      VERIFY_NO_LAUNCHCTL_SYSROOT: path.join(root, 'fake-sysroot'),
+      VERIFY_NO_LAUNCHCTL_SKIP_PROCESS_LIST: '1',
+      VERIFY_SKIP_FREEFALL_PGREP: '1',
+      MAC_CUTOVER_PLATFORM_OVERRIDE: 'darwin',
+      MAC_CUTOVER_TOTALMEM_BYTES: String(48 * GB),
+      MAC_CUTOVER_FREEMEM_BYTES: String(Math.floor(0.5 * GB)),
+      MAC_CUTOVER_VM_STAT_BIN: mockVmStat,
+      QB_BRAIN_PORT: '65491',
+    },
+  });
+  assert.match(preflightDarwin.stdout, /\[RAM-GUARD\].*free=30\.00GB.*source=vm_stat.*within_ceiling=true/);
+
+  // 4. --bringup --build-app bootstraps missing electron/path.txt and onnxruntime-node/bin,
+  //    runs npm run package:mac, and opens release/M3ta-OS Gratis-darwin-<arch>/M3ta-OS Gratis.app on Darwin
+  const fakeRepo = path.join(root, 'fake-repo');
+  await mkdir(path.join(fakeRepo, 'scripts'), { recursive: true });
+  await mkdir(path.join(fakeRepo, 'node_modules', 'electron'), { recursive: true });
+  await mkdir(path.join(fakeRepo, 'node_modules', 'onnxruntime-node', 'script'), { recursive: true });
+
+  await writeFile(
+    path.join(fakeRepo, 'scripts', 'verify-public.mjs'),
+    'console.log("verify-public ok");\n',
+    'utf8',
+  );
+  await writeFile(
+    path.join(fakeRepo, 'scripts', 'verify-no-launchctl.sh'),
+    '#!/usr/bin/env bash\necho "[OK] no launchctl"\n',
+    'utf8',
+  );
+  await chmod(path.join(fakeRepo, 'scripts', 'verify-no-launchctl.sh'), 0o755);
+
+  await writeFile(
+    path.join(fakeRepo, 'node_modules', 'electron', 'install.js'),
+    'const fs = require("node:fs"); const path = require("node:path"); fs.writeFileSync(path.join(__dirname, "path.txt"), "Electron.app/Contents/MacOS/Electron");\n',
+    'utf8',
+  );
+  await writeFile(
+    path.join(fakeRepo, 'node_modules', 'onnxruntime-node', 'script', 'install.js'),
+    'const fs = require("node:fs"); const path = require("node:path"); fs.mkdirSync(path.join(__dirname, "..", "bin"), { recursive: true });\n',
+    'utf8',
+  );
+
+  const npmLogFile = path.join(root, 'npm-calls.log');
+  const openLogFile = path.join(root, 'open-calls.log');
+  const expectedBundleDir = path.join(
+    fakeRepo,
+    'release',
+    `M3ta-OS Gratis-darwin-${process.arch}`,
+    'M3ta-OS Gratis.app',
+  );
+
+  const mockNpm = path.join(mockBinDir, 'npm');
+  await writeFile(
+    mockNpm,
+    [
+      '#!/usr/bin/env bash',
+      'set -euo pipefail',
+      `printf '%s\\n' "$*" >> "${npmLogFile}"`,
+      'if [[ "$*" == "run package:mac" ]]; then',
+      `  mkdir -p "${expectedBundleDir}"`,
+      '  exit 0',
+      'fi',
+      'echo "unexpected npm invocation: $*" >&2',
+      'exit 1',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  await chmod(mockNpm, 0o755);
+
+  const mockOpen = path.join(mockBinDir, 'open');
+  await writeFile(
+    mockOpen,
+    [
+      '#!/usr/bin/env bash',
+      `printf '%s\\n' "$*" >> "${openLogFile}"`,
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  await chmod(mockOpen, 0o755);
+
+  const bringupOut = await execFileAsync(
+    'bash',
+    [cutoverScript, '--export-timon', '--bringup', '--build-app'],
+    {
+      env: {
+        ...process.env,
+        HOME: emptyHome,
+        PATH: `${mockBinDir}:${process.env.PATH}`,
+        MAC_CUTOVER_REPO_ROOT: fakeRepo,
+        MAC_CUTOVER_UNAME_S: 'Darwin',
+      },
+    },
+  );
+
+  // Even when default ~/.timon was absent, turnkey --export-timon + --bringup printed --timon-dir notice AND completed packaging + launch!
+  assert.match(`${bringupOut.stdout}\n${bringupOut.stderr}`, /--timon-dir <path>/);
+  const electronPathTxt = await readFile(
+    path.join(fakeRepo, 'node_modules', 'electron', 'path.txt'),
+    'utf8',
+  );
+  assert.equal(electronPathTxt, 'Electron.app/Contents/MacOS/Electron');
+  const onnxBinStat = await stat(path.join(fakeRepo, 'node_modules', 'onnxruntime-node', 'bin'));
+  assert.equal(onnxBinStat.isDirectory(), true);
+
+  const npmCalls = (await readFile(npmLogFile, 'utf8')).trim();
+  assert.equal(npmCalls, 'run package:mac');
+
+  const openCalls = (await readFile(openLogFile, 'utf8')).trim();
+  assert.equal(openCalls, `-a ${expectedBundleDir}`);
+});
+
