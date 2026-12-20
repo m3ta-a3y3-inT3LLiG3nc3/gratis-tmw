@@ -683,25 +683,62 @@ test('QBAS remote mode fails closed with QBAS_UNAVAILABLE when 127.0.0.1:8765 is
   assert.match(remoteAudit.error, /QBAS_UNAVAILABLE/);
 });
 
-test('scripts/verify-no-launchctl.sh passes clean snapshot/verify and fails closed on planted LaunchAgent or systemd unit', async t => {
+test('scripts/verify-no-launchctl.sh passes clean snapshot/verify and real-Mac pre-removal entries while failing on --require-timon-removed or rogue Gratis/Freefall/OpenClaw/T3 daemons', async t => {
   const sandbox = await makeTempDir(t, 'gratis-no-launchctl-');
   const fakeHome = join(sandbox, 'home');
   const fakeSysroot = join(sandbox, 'sysroot');
   const baselineFile = join(sandbox, 'baseline.snapshot');
-  await mkdir(join(fakeHome, 'Library', 'LaunchAgents'), { recursive: true });
+  const mockLaunchctl = join(sandbox, 'mock-launchctl');
+  const launchAgentsDir = join(fakeHome, 'Library', 'LaunchAgents');
+  const launchDaemonsDir = join(fakeSysroot, 'Library', 'LaunchDaemons');
+  await mkdir(launchAgentsDir, { recursive: true });
   await mkdir(join(fakeHome, '.config', 'systemd', 'user'), { recursive: true });
   await mkdir(join(fakeHome, '.config', 'autostart'), { recursive: true });
-  await mkdir(join(fakeSysroot, 'Library', 'LaunchDaemons'), { recursive: true });
+  await mkdir(launchDaemonsDir, { recursive: true });
+
+  // Populate real-Mac legitimate entries from C0achs-MacBook-Pro:
+  // - ratified ai.hermes.gateway.plist
+  // - retired/disabled/bak backup plists (not loaded by launchd)
+  // - pre-removal com.timon.daemon.plist
+  // - WindowServer foreground GUI session labels (application.*)
+  await writeFile(join(launchAgentsDir, 'ai.hermes.gateway.plist'), '<plist></plist>', 'utf8');
+  await writeFile(
+    join(launchAgentsDir, 'ai.m3ta.freefall-brain.plist.retired-2026-12-19'),
+    '<plist></plist>',
+    'utf8',
+  );
+  await writeFile(join(launchAgentsDir, 'ai.openclaw.agent.plist.disabled'), '<plist></plist>', 'utf8');
+  await writeFile(join(launchAgentsDir, 'com.gratis.legacy.plist.bak'), '<plist></plist>', 'utf8');
+  await writeFile(join(launchDaemonsDir, 'com.timon.daemon.plist'), '<plist></plist>', 'utf8');
+
+  await writeFile(
+    mockLaunchctl,
+    [
+      '#!/usr/bin/env bash',
+      'cat <<EOF',
+      'PID\tStatus\tLabel',
+      '412\t0\tai.hermes.gateway',
+      '519\t0\tcom.timon.daemon',
+      '881\t0\tapplication.ai.nousresearch.hermes.mobile.71189266.71188763',
+      '902\t0\tapplication.com.t3tools.t3code.70254638.70254644',
+      '944\t0\tapplication.com.th3m3taway.m3taos.gratis.991122.991133',
+      'EOF',
+      '',
+    ].join('\n'),
+    { encoding: 'utf8', mode: 0o755 },
+  );
 
   const scriptPath = join(REPO_ROOT, 'scripts', 'verify-no-launchctl.sh');
   const baseEnv = {
     ...process.env,
     VERIFY_NO_LAUNCHCTL_HOME: fakeHome,
     VERIFY_NO_LAUNCHCTL_SYSROOT: fakeSysroot,
-    VERIFY_NO_LAUNCHCTL_SKIP_PROCESS_LIST: '1',
+    VERIFY_NO_LAUNCHCTL_SKIP_PROCESS_LIST: '0',
+    VERIFY_NO_LAUNCHCTL_SKIP_SYSTEMCTL: '1',
+    VERIFY_NO_LAUNCHCTL_BIN: mockLaunchctl,
   };
 
-  // 1. Standalone audit passes when clean
+  // 1. Default pre-removal audit passes with Hermes gateway, retired Freefall backup, pre-removal Timon, and application.* GUI apps
   const standalone = await execFileAsync('bash', [scriptPath, '--repo', REPO_ROOT], { env: baseEnv });
   assert.match(standalone.stdout, /\[OK\]/);
 
@@ -716,16 +753,31 @@ test('scripts/verify-no-launchctl.sh passes clean snapshot/verify and fails clos
   );
   assert.match(verifiedClean.stdout, /\[OK\]/);
 
-  // 3. Plant a forbidden LaunchAgent plist and confirm both --verify and standalone fail closed
-  const roguePlist = join(fakeHome, 'Library', 'LaunchAgents', 'com.th3m3taway.gratis.daemon.plist');
-  await writeFile(roguePlist, '<plist></plist>', 'utf8');
+  // 3. Post-uninstall --require-timon-removed flags com.timon.* entries
+  await assert.rejects(
+    () =>
+      execFileAsync('bash', [scriptPath, '--repo', REPO_ROOT, '--require-timon-removed'], {
+        env: baseEnv,
+      }),
+    err => /com\.timon\.daemon/.test(`${err.stdout}\n${err.stderr}`),
+  );
 
-  await assert.rejects(() =>
-    execFileAsync('bash', [scriptPath, '--verify', baselineFile, '--repo', REPO_ROOT], {
-      env: baseEnv,
-    }),
-  );
-  await assert.rejects(() =>
-    execFileAsync('bash', [scriptPath, '--repo', REPO_ROOT], { env: baseEnv }),
-  );
+  // 4. Plant active Gratis or active Freefall LaunchAgent plist and confirm both --verify and standalone fail closed
+  for (const forbiddenName of ['com.gratis.agent.plist', 'ai.m3ta.freefall-brain.plist']) {
+    const roguePlist = join(launchAgentsDir, forbiddenName);
+    await writeFile(roguePlist, '<plist></plist>', 'utf8');
+    try {
+      await assert.rejects(() =>
+        execFileAsync('bash', [scriptPath, '--verify', baselineFile, '--repo', REPO_ROOT], {
+          env: baseEnv,
+        }),
+      );
+      await assert.rejects(
+        () => execFileAsync('bash', [scriptPath, '--repo', REPO_ROOT], { env: baseEnv }),
+        err => `${err.stdout}\n${err.stderr}`.includes(forbiddenName),
+      );
+    } finally {
+      await rm(roguePlist, { force: true });
+    }
+  }
 });

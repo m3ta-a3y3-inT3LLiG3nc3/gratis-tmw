@@ -38,7 +38,37 @@ function currentDateTag() {
   return `${yyyy}${mm}${dd}`;
 }
 
-async function walkFiles(rootDir, currentDir = rootDir, acc = []) {
+export const MAX_INGEST_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+
+export const SKIPPED_TIMON_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'logs',
+  'Logs',
+  'cache',
+  'Cache',
+  '.cache',
+  'Caches',
+  'Code Cache',
+  'GPUCache',
+  'DawnCache',
+  'ShaderCache',
+  'browser-data',
+  'chromium',
+  'tmp',
+  'Tmp',
+]);
+
+async function walkFiles(
+  rootDir,
+  currentDir = rootDir,
+  state = {
+    files: [],
+    skippedDirectories: [],
+    skippedFiles: [],
+    maxFileBytes: MAX_INGEST_FILE_BYTES,
+  },
+) {
   const entries = await readdir(currentDir, { withFileTypes: true });
   entries.sort((a, b) => a.name.localeCompare(b.name));
   for (const entry of entries) {
@@ -46,12 +76,28 @@ async function walkFiles(rootDir, currentDir = rootDir, acc = []) {
     const absPath = path.join(currentDir, entry.name);
     const relPath = path.relative(rootDir, absPath).replace(/\\/g, '/');
     if (entry.isDirectory()) {
-      await walkFiles(rootDir, absPath, acc);
+      if (SKIPPED_TIMON_DIRS.has(entry.name)) {
+        state.skippedDirectories.push({
+          relPath,
+          reason: 'skipped_cache_or_runtime_dir',
+        });
+        continue;
+      }
+      await walkFiles(rootDir, absPath, state);
     } else if (entry.isFile()) {
-      acc.push({ absPath, relPath });
+      const fileStat = await stat(absPath);
+      if (fileStat.size > state.maxFileBytes) {
+        state.skippedFiles.push({
+          relPath,
+          sizeBytes: fileStat.size,
+          reason: 'exceeds_10mb_limit',
+        });
+        continue;
+      }
+      state.files.push({ absPath, relPath, sizeBytes: fileStat.size });
     }
   }
-  return acc;
+  return state;
 }
 
 function scrubStringSecrets(value) {
@@ -248,35 +294,87 @@ async function writeVerifiedJson(filePath, value) {
   };
 }
 
+async function resolveTimonSourceDir({
+  timonDir,
+  timonDirExplicit = false,
+  homeDir = process.env.HOME || os.homedir(),
+  platform = process.env.TIMON_PLATFORM_OVERRIDE || process.platform,
+} = {}) {
+  if (
+    timonDir !== undefined &&
+    (timonDir === null || typeof timonDir !== 'string' || !timonDir.trim())
+  ) {
+    throw Object.assign(new Error('exportIngestTimon requires a timonDir path.'), {
+      code: 'TIMON_DIR_REQUIRED',
+    });
+  }
+
+  const resolvedHome = path.resolve(homeDir);
+  const defaultDotTimon = path.join(resolvedHome, '.timon');
+  const primaryCandidate = timonDir ? path.resolve(timonDir) : defaultDotTimon;
+
+  const allowMacFallbacks =
+    !timonDirExplicit &&
+    platform === 'darwin' &&
+    primaryCandidate === defaultDotTimon;
+
+  const candidates = allowMacFallbacks
+    ? [
+        primaryCandidate,
+        path.join(resolvedHome, 'Library', 'Application Support', 'Timon'),
+        path.join(resolvedHome, '.config', 'timon'),
+      ]
+    : [primaryCandidate];
+
+  let lastNotFoundErr = null;
+  for (const candidate of candidates) {
+    let candidateStat;
+    try {
+      candidateStat = await stat(candidate);
+    } catch (err) {
+      lastNotFoundErr = err;
+      continue;
+    }
+    if (!candidateStat.isDirectory()) {
+      if (candidate === primaryCandidate && candidates.length === 1) {
+        throw Object.assign(
+          new Error(`Timon path "${candidate}" is not a directory.`),
+          { code: 'TIMON_DIR_INVALID' },
+        );
+      }
+      continue;
+    }
+    return candidate;
+  }
+
+  const checkedDesc =
+    candidates.length === 1
+      ? `at "${primaryCandidate}"`
+      : `(checked ${candidates.map(c => `"${c}"`).join(', ')})`;
+  throw Object.assign(
+    new Error(`Timon source directory not found ${checkedDesc}.`),
+    { code: 'TIMON_DIR_NOT_FOUND', checkedPaths: candidates, cause: lastNotFoundErr },
+  );
+}
+
 export async function exportIngestTimon({
   timonDir,
+  timonDirExplicit = false,
+  homeDir = process.env.HOME || os.homedir(),
+  platform = process.env.TIMON_PLATFORM_OVERRIDE || process.platform,
+  maxFileBytes = MAX_INGEST_FILE_BYTES,
   icmOutDir,
   gratisDataDir = process.env.GRATIS_DATA_DIR || null,
   backupDir = null,
   dryRun = false,
   dateTag = currentDateTag(),
 } = {}) {
-  if (!timonDir || typeof timonDir !== 'string') {
-    throw Object.assign(new Error('exportIngestTimon requires a timonDir path.'), {
-      code: 'TIMON_DIR_REQUIRED',
-    });
-  }
-  const resolvedTimonDir = path.resolve(timonDir);
-  let timonStat;
-  try {
-    timonStat = await stat(resolvedTimonDir);
-  } catch (err) {
-    throw Object.assign(
-      new Error(`Timon source directory not found at "${resolvedTimonDir}".`),
-      { code: 'TIMON_DIR_NOT_FOUND', cause: err },
-    );
-  }
-  if (!timonStat.isDirectory()) {
-    throw Object.assign(
-      new Error(`Timon path "${resolvedTimonDir}" is not a directory.`),
-      { code: 'TIMON_DIR_INVALID' },
-    );
-  }
+  const resolvedTimonDir = await resolveTimonSourceDir({
+    timonDir,
+    timonDirExplicit,
+    homeDir,
+    platform,
+  });
 
   const effectiveOutDir = path.resolve(
     icmOutDir ||
@@ -289,7 +387,15 @@ export async function exportIngestTimon({
     ? path.join(path.resolve(backupDir), `${timonBaseName}.bak-${dateTag}-pre-removal`)
     : `${resolvedTimonDir}.bak-${dateTag}-pre-removal`;
 
-  const discovered = await walkFiles(resolvedTimonDir);
+  const walkResult = await walkFiles(resolvedTimonDir, resolvedTimonDir, {
+    files: [],
+    skippedDirectories: [],
+    skippedFiles: [],
+    maxFileBytes,
+  });
+  const discovered = walkResult.files;
+  const skippedDirectories = walkResult.skippedDirectories;
+  const skippedFiles = walkResult.skippedFiles;
   const discoveredRecords = [];
 
   const agents = [];
@@ -684,6 +790,8 @@ export async function exportIngestTimon({
   const counts = {
     discoveredFiles: discoveredRecords.length,
     backedUpFiles: dryRun ? 0 : discoveredRecords.filter(r => r.backupVerified).length,
+    skippedDirectories: skippedDirectories.length,
+    skippedLargeFiles: skippedFiles.length,
     agents: agents.length,
     mcpServers: mcpServers.length,
     settingsFiles: sanitizedSettings.length,
@@ -708,6 +816,8 @@ export async function exportIngestTimon({
       icmOutDir: effectiveOutDir,
       backupPath: null,
       counts,
+      skippedDirectories,
+      skippedFiles,
       agents,
       settingsMcps: settingsMcpsPayload,
       routines,
@@ -783,6 +893,8 @@ export async function exportIngestTimon({
     authority: 'QB (:9700)',
     counts,
     discoveredFiles: discoveredRecords,
+    skippedDirectories,
+    skippedFiles,
     outputFiles,
     verification: {
       allSourceFilesHashed,
@@ -815,17 +927,22 @@ export async function exportIngestTimon({
     icmOutDir: effectiveOutDir,
     manifestPath,
     counts,
+    skippedDirectories,
+    skippedFiles,
     verification: manifest.verification,
     readyForTimonRemoval,
   };
 }
 
 function parseCliArgs(argv) {
+  const homeDir = process.env.HOME || os.homedir();
   const opts = {
-    timonDir: process.env.TIMON_DIR || path.join(os.homedir(), '.timon'),
+    timonDir: process.env.TIMON_DIR || undefined,
+    timonDirExplicit: Boolean(process.env.TIMON_DIR),
+    homeDir,
     icmOutDir: process.env.ICM_INGEST_DIR || '',
     gratisDataDir:
-      process.env.GRATIS_DATA_DIR || path.join(os.homedir(), '.cache', 'm3ta-os-gratis-data'),
+      process.env.GRATIS_DATA_DIR || path.join(homeDir, '.cache', 'm3ta-os-gratis-data'),
     backupDir: process.env.TIMON_BACKUP_DIR || null,
     dryRun: false,
     help: false,
@@ -839,6 +956,7 @@ function parseCliArgs(argv) {
       opts.dryRun = true;
     } else if ((arg === '--timon-dir' || arg === '--source') && argv[i + 1]) {
       opts.timonDir = argv[++i];
+      opts.timonDirExplicit = true;
     } else if ((arg === '--icm-out' || arg === '--out' || arg === '--target') && argv[i + 1]) {
       opts.icmOutDir = argv[++i];
     } else if (arg === '--gratis-data-dir' && argv[i + 1]) {
@@ -868,7 +986,7 @@ if (isCliMain) {
           'Usage: node scripts/export-ingest-timon.mjs [options]',
           '',
           'Options:',
-          '  --timon-dir <dir>        Path to ~/.timon directory (default: $HOME/.timon)',
+          '  --timon-dir <dir>        Path to Timon directory (default: $HOME/.timon; on macOS also checks ~/Library/Application Support/Timon and ~/.config/timon)',
           '  --icm-out <dir>          Output directory for structured ICM records & INGEST-MANIFEST.json',
           '  --gratis-data-dir <dir>  Gratis data directory for ingest receipt',
           '  --backup-dir <dir>       Parent directory for <timon>.bak-<YYYYMMDD>-pre-removal backup',

@@ -125,6 +125,17 @@ if [[ "${RUN_PREFLIGHT}" -eq 0 && "${RUN_EXPORT_TIMON}" -eq 0 && "${RUN_BRINGUP}
   RUN_VERIFY_CUTOVER=1
 fi
 
+if [[ "${TIMON_DIR_EXPLICIT}" -eq 0 && ! -d "${TIMON_DIR}" && "${HOST_OS}" == "Darwin" ]]; then
+  for _timon_candidate in \
+    "${HOME}/Library/Application Support/Timon" \
+    "${HOME}/.config/timon"; do
+    if [[ -d "${_timon_candidate}" ]]; then
+      TIMON_DIR="${_timon_candidate}"
+      break
+    fi
+  done
+fi
+
 # Hard zero-PAYG API-key scrub across child processes
 unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS ANTHROPIC_API_KEY OPENAI_API_KEY CODEX_API_KEY
 

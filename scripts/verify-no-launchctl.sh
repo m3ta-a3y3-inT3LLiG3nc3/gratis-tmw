@@ -4,6 +4,7 @@ set -euo pipefail
 # M3ta-OS Guardrail 4: Zero launchctl / background daemon verifier & snapshot diff tool.
 # Usage:
 #   bash scripts/verify-no-launchctl.sh
+#   bash scripts/verify-no-launchctl.sh --require-timon-removed
 #   bash scripts/verify-no-launchctl.sh --snapshot <baseline_file>
 #   bash scripts/verify-no-launchctl.sh --verify <baseline_file>
 
@@ -11,6 +12,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 MODE="audit"
 TARGET_FILE=""
+REQUIRE_TIMON_REMOVED="${VERIFY_NO_LAUNCHCTL_REQUIRE_TIMON_REMOVED:-0}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -40,8 +42,12 @@ while [[ $# -gt 0 ]]; do
       REPO_ROOT="$(cd "$2" && pwd)"
       shift 2
       ;;
+    --require-timon-removed)
+      REQUIRE_TIMON_REMOVED=1
+      shift
+      ;;
     -h|--help)
-      echo "Usage: $0 [--snapshot <file> | --verify <baseline_file>] [--repo <dir>]"
+      echo "Usage: $0 [--snapshot <file> | --verify <baseline_file>] [--repo <dir>] [--require-timon-removed]"
       exit 0
       ;;
     *)
@@ -59,7 +65,30 @@ else
   TARGET_XDG_CONFIG="${TARGET_HOME}/.config"
 fi
 
-PATTERN_ERE='(^|[^[:alnum:]])(gratis|timon|hermes|openclaw|t3|t3code)([^[:alnum:]]|$)'
+PATTERN_ERE='(^|[^[:alnum:]])(gratis|m3taos\.gratis|m3ta-os-gratis|timon|hermes|openclaw|freefall|t3|t3code)([^[:alnum:]]|$)'
+
+is_allowed_registration() {
+  local lower_name="$1"
+
+  # C0ACH M3TA ratified: Hermes stays a workhorse via the gateway on 127.0.0.1:8642
+  case "${lower_name}" in
+    ai.hermes.gateway|ai.hermes.gateway.plist|ai.hermes.gateway.service)
+      return 0
+      ;;
+  esac
+
+  # C0ACH M3TA cutover order: Timon stays running until Gratis passes Mac checks and
+  # Timon agents/settings are ingested; --require-timon-removed flags com.timon.* post-uninstall.
+  if [[ "${REQUIRE_TIMON_REMOVED}" != "1" ]]; then
+    case "${lower_name}" in
+      com.timon.*)
+        return 0
+        ;;
+    esac
+  fi
+
+  return 1
+}
 
 scan_dir_entries() {
   local label="$1"
@@ -67,10 +96,32 @@ scan_dir_entries() {
   if [[ ! -d "${dir_path}" ]]; then
     return 0
   fi
-  local entry base
+  local entry base lower_base
   while IFS= read -r entry; do
     [[ -z "${entry}" ]] && continue
     base="$(basename "${entry}")"
+    lower_base="$(printf '%s' "${base}" | tr '[:upper:]' '[:lower:]')"
+
+    # Ignore inactive archived/disabled backup files (*.retired*, *.disabled*, *.bak*)
+    case "${lower_base}" in
+      *.retired*|*.disabled*|*.bak*)
+        continue
+        ;;
+    esac
+
+    # macOS launchd only loads files ending in .plist inside LaunchAgents / LaunchDaemons
+    case "${label}" in
+      *-launchagents|*-launchdaemons)
+        if [[ "${lower_base}" != *.plist ]]; then
+          continue
+        fi
+        ;;
+    esac
+
+    if is_allowed_registration "${lower_base}"; then
+      continue
+    fi
+
     if printf '%s\n' "${base}" | grep -Eiq "${PATTERN_ERE}"; then
       printf '[dir:%s] %s\n' "${label}" "${base}"
     fi
@@ -78,8 +129,6 @@ scan_dir_entries() {
 }
 
 collect_registrations() {
-  local raw_lines=()
-
   # macOS LaunchAgents & LaunchDaemons
   if [[ -n "${TARGET_HOME}" ]]; then
     scan_dir_entries "home-launchagents" "${TARGET_HOME}/Library/LaunchAgents"
@@ -95,24 +144,43 @@ collect_registrations() {
   scan_dir_entries "systemd-system" "${SYSROOT}/etc/systemd/system"
 
   if [[ "${VERIFY_NO_LAUNCHCTL_SKIP_PROCESS_LIST:-0}" != "1" ]]; then
-    if command -v launchctl >/dev/null 2>&1; then
-      launchctl list 2>/dev/null \
-        | awk 'NR > 1 && NF >= 3 { print $3 }' \
-        | grep -Ei "${PATTERN_ERE}" \
-        | LC_ALL=C sort -u \
-        | while IFS= read -r lbl; do
-            [[ -n "${lbl}" ]] && printf '[launchctl-list] %s\n' "${lbl}"
-          done || true
+    local launchctl_bin="${VERIFY_NO_LAUNCHCTL_BIN:-launchctl}"
+    if command -v "${launchctl_bin}" >/dev/null 2>&1; then
+      local lbl lower_lbl
+      while IFS= read -r lbl; do
+        [[ -z "${lbl}" ]] && continue
+        lower_lbl="$(printf '%s' "${lbl}" | tr '[:upper:]' '[:lower:]')"
+        # Ignore macOS WindowServer foreground GUI .app session labels (application.*)
+        if [[ "${lower_lbl}" == application.* ]]; then
+          continue
+        fi
+        if is_allowed_registration "${lower_lbl}"; then
+          continue
+        fi
+        if printf '%s\n' "${lbl}" | grep -Eiq "${PATTERN_ERE}"; then
+          printf '[launchctl-list] %s\n' "${lbl}"
+        fi
+      done < <("${launchctl_bin}" list 2>/dev/null | awk 'NR > 1 && NF >= 3 { print $3 }' | LC_ALL=C sort -u || true)
     fi
 
-    if command -v systemctl >/dev/null 2>&1; then
-      systemctl --user list-unit-files --no-legend --no-pager 2>/dev/null \
-        | awk 'NF >= 1 { print $1 }' \
-        | grep -Ei "${PATTERN_ERE}" \
-        | LC_ALL=C sort -u \
-        | while IFS= read -r unit; do
-            [[ -n "${unit}" ]] && printf '[systemctl-user] %s\n' "${unit}"
-          done || true
+    local systemctl_bin="${VERIFY_NO_SYSTEMCTL_BIN:-systemctl}"
+    if [[ "${VERIFY_NO_LAUNCHCTL_SKIP_SYSTEMCTL:-0}" != "1" ]] && command -v "${systemctl_bin}" >/dev/null 2>&1; then
+      local unit lower_unit
+      while IFS= read -r unit; do
+        [[ -z "${unit}" ]] && continue
+        lower_unit="$(printf '%s' "${unit}" | tr '[:upper:]' '[:lower:]')"
+        case "${lower_unit}" in
+          *.retired*|*.disabled*|*.bak*)
+            continue
+            ;;
+        esac
+        if is_allowed_registration "${lower_unit}"; then
+          continue
+        fi
+        if printf '%s\n' "${unit}" | grep -Eiq "${PATTERN_ERE}"; then
+          printf '[systemctl-user] %s\n' "${unit}"
+        fi
+      done < <("${systemctl_bin}" --user list-unit-files --no-legend --no-pager 2>/dev/null | awk 'NF >= 1 { print $1 }' | LC_ALL=C sort -u || true)
     fi
   fi
 }

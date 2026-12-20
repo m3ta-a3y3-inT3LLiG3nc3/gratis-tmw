@@ -841,3 +841,78 @@ test('mac-cutover.sh handles Darwin vm_stat RAM Guard, package:mac + native bina
   assert.equal(openCalls, `-a ${expectedBundleDir}`);
 });
 
+test('exportIngestTimon skips heavy cache/runtime dirs and files > 10 MB, and auto-discovers macOS Application Support / .config fallbacks', async t => {
+  const root = await makeTempDir(t, 'gratis-timon-walk-mac-');
+
+  // 1. macOS fallback #1: ~/Library/Application Support/Timon when ~/.timon is absent
+  const macHome1 = path.join(root, 'mac-home-1');
+  const appSupportTimon = path.join(macHome1, 'Library', 'Application Support', 'Timon');
+  await mkdir(path.join(appSupportTimon, 'agents'), { recursive: true });
+  for (const skippedDir of [
+    'node_modules',
+    '.git',
+    'logs',
+    'cache',
+    'Cache',
+    'browser-data',
+    'chromium',
+    'tmp',
+  ]) {
+    const dir = path.join(appSupportTimon, skippedDir);
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, 'ignored.json'), '{"shouldNotBeRead":true}\n', 'utf8');
+  }
+
+  await writeFile(
+    path.join(appSupportTimon, 'agents', 'mac-specialist.json'),
+    JSON.stringify({
+      id: 'mac-specialist',
+      name: 'Mac Cutover Specialist',
+      entity: 'Th3 M3ta Way',
+      provider: 'gemini',
+    }),
+    'utf8',
+  );
+
+  // Oversized > 10 MB archive/WAL file (10 MB + 64 bytes) must be skipped as metadata without failing readyForTimonRemoval
+  const oversizedWalPath = path.join(appSupportTimon, 'state.sqlite-wal');
+  await writeFile(oversizedWalPath, Buffer.alloc(10 * 1024 * 1024 + 64, 0x7a));
+
+  const out1 = path.join(root, 'icm-out-1');
+  const backup1 = path.join(root, 'backup-1');
+  const res1 = await exportIngestTimon({
+    homeDir: macHome1,
+    platform: 'darwin',
+    icmOutDir: out1,
+    backupDir: backup1,
+    dateTag: '20261220',
+  });
+
+  assert.equal(res1.timonDir, appSupportTimon);
+  assert.equal(res1.readyForTimonRemoval, true);
+  assert.equal(res1.counts.discoveredFiles, 1);
+  assert.equal(res1.counts.skippedDirectories, 8);
+  assert.equal(res1.counts.skippedLargeFiles, 1);
+  assert.equal(res1.skippedFiles[0].relPath, 'state.sqlite-wal');
+  assert.equal(res1.skippedFiles[0].reason, 'exceeds_10mb_limit');
+
+  // 2. macOS fallback #2: ~/.config/timon when both ~/.timon and ~/Library/Application Support/Timon are absent
+  const macHome2 = path.join(root, 'mac-home-2');
+  const xdgTimon = path.join(macHome2, '.config', 'timon');
+  await mkdir(xdgTimon, { recursive: true });
+  await writeFile(
+    path.join(xdgTimon, 'settings.json'),
+    JSON.stringify({ theme: 'liquid-glass' }),
+    'utf8',
+  );
+
+  const res2 = await exportIngestTimon({
+    homeDir: macHome2,
+    platform: 'darwin',
+    icmOutDir: path.join(root, 'icm-out-2'),
+    dryRun: true,
+  });
+  assert.equal(res2.timonDir, xdgTimon);
+  assert.equal(res2.counts.discoveredFiles, 1);
+});
+
