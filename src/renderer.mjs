@@ -16,6 +16,7 @@ import { setupVoiceInput } from './voice-ui.mjs';
 import { setupCreateBot } from './create-bot-ui.mjs';
 import { setupSelects } from './select-ui.mjs';
 import { setupCommandCenter } from './command-center-ui.mjs';
+import { resolveWillowStyle } from './willow-styles.mjs';
 const $ = id => document.getElementById(id);
 const api = window.orbit;
 const selects = setupSelects();
@@ -137,7 +138,7 @@ function render(next) {
   $('attachment-chips').replaceChildren(...(conversation.draftAttachments||[]).map(file=>{const chip=el('span','attachment-chip',file.name),remove=el('button',null,'×');remove.type='button';remove.setAttribute('aria-label',`Remove ${file.name}`);remove.onclick=()=>run(()=>api.removeAttachment({conversationId:conversation.id,path:file.path}));chip.append(remove);return chip;}));
   $('attachment-chips').hidden=!(conversation.draftAttachments||[]).length;
   renderAttention(conversation);
-  renderMessages(bot, conversation); refreshComposer(); workspaceUI?.sync(); threadUI?.sync(); commandCenterUI?.sync();
+  renderMessages(bot, conversation); refreshComposer(); syncWillowStyleBar?.(); workspaceUI?.sync(); threadUI?.sync(); commandCenterUI?.sync();
   updateView();
 }
 function updateView() {
@@ -403,15 +404,124 @@ document.addEventListener('keydown', e => {
 });
 window.addEventListener('blur', flushDraft);
 api.onClosing(async () => { voiceInput?.cancel(); try { await flushDraft(); } finally { await api.readyToClose(); } });
+let willowTargetChoice = localStorage.getItem('qbai-willow-target') || 'auto';
+let willowKindChoice = localStorage.getItem('qbai-willow-kind') || 'auto';
+let willowCopyTimer = null;
+
+function activeWorkspacePanelKey() {
+  if (!$('command-center-drawer')?.hidden) return 'command-center';
+  if (!$('work-panel')?.hidden) {
+    if (!$('workspace-t3')?.hidden) return 't3';
+    if (!$('workspace-schedules')?.hidden) return 'schedules';
+  }
+  return '';
+}
+
+function resolveComposerWillow() {
+  const input = $('prompt');
+  const start = input ? input.selectionStart || 0 : 0;
+  const end = input ? input.selectionEnd || 0 : 0;
+  const selectedText = input && end > start ? input.value.slice(start, end) : '';
+  const conversation = state?.conversations?.find(c => c.id === state.activeConversationId) || null;
+  const bot = state?.bots?.find(b => b.id === (conversation?.botId || state?.activeBotId)) || null;
+  const activePanel = activeWorkspacePanelKey();
+  const resolved = resolveWillowStyle({
+    targetId: willowTargetChoice,
+    kind: willowKindChoice,
+    hasSelection: Boolean(selectedText.trim()),
+    conversation,
+    bot,
+    activePanel,
+  });
+  return { ...resolved, start, end, selectedText, activePanel };
+}
+
+function syncWillowStyleBar() {
+  const targetSelect = $('willow-target-select');
+  const badge = $('willow-active-badge');
+  if (!targetSelect || !badge) return;
+  if (targetSelect.value !== willowTargetChoice) targetSelect.value = willowTargetChoice;
+  for (const [choice, btnId] of [['auto', 'willow-kind-auto'], ['prompt', 'willow-kind-prompt'], ['edit', 'willow-kind-edit']]) {
+    const btn = $(btnId);
+    if (btn) btn.setAttribute('aria-pressed', String(willowKindChoice === choice));
+  }
+  const { style, selectedText } = resolveComposerWillow();
+  badge.dataset.kind = style.kind;
+  if ($('willow-copy-style')?.dataset.copied === 'true') return;
+  const selHint = style.kind === 'edit' && selectedText.trim() ? ` · ${selectedText.length} chars selected` : '';
+  badge.textContent = `${style.name}${selHint}`;
+}
+
+if ($('willow-target-select')) {
+  $('willow-target-select').onchange = e => {
+    willowTargetChoice = e.target.value || 'auto';
+    localStorage.setItem('qbai-willow-target', willowTargetChoice);
+    syncWillowStyleBar();
+  };
+}
+for (const [choice, btnId] of [['auto', 'willow-kind-auto'], ['prompt', 'willow-kind-prompt'], ['edit', 'willow-kind-edit']]) {
+  const btn = $(btnId);
+  if (btn) {
+    btn.onclick = () => {
+      willowKindChoice = choice;
+      localStorage.setItem('qbai-willow-kind', willowKindChoice);
+      syncWillowStyleBar();
+    };
+  }
+}
+for (const ev of ['select', 'keyup', 'mouseup', 'input', 'focus']) {
+  $('prompt')?.addEventListener(ev, () => syncWillowStyleBar());
+}
+if ($('willow-copy-style')) {
+  $('willow-copy-style').onclick = async () => {
+    const btn = $('willow-copy-style');
+    const badge = $('willow-active-badge');
+    const { style } = resolveComposerWillow();
+    try {
+      await api.copyText(style.willowStyleBlock);
+      clearTimeout(willowCopyTimer);
+      btn.dataset.copied = 'true';
+      btn.textContent = 'Copied!';
+      if (badge) badge.textContent = `Copied ${style.name} rules to clipboard`;
+      willowCopyTimer = setTimeout(() => {
+        btn.dataset.copied = 'false';
+        btn.textContent = 'Copy Style';
+        syncWillowStyleBar();
+      }, 2000);
+    } catch (error) {
+      notice(error);
+    }
+  };
+}
+
 voiceInput = setupVoiceInput({
   api, notice, isBusy: isStreaming, onStateChange: refreshComposer,
-  getContext: () => ({ conversationId: state.activeConversationId, start: $('prompt').selectionStart, end: $('prompt').selectionEnd }),
-  insertText: (text, context) => {
+  getContext: () => {
+    const current = resolveComposerWillow();
+    return {
+      conversationId: state.activeConversationId,
+      start: current.start,
+      end: current.end,
+      selectedText: current.selectedText,
+      willowStyleId: current.style.id,
+      willowTargetId: current.target.id,
+      willowKind: current.style.kind,
+      activePanel: current.activePanel,
+    };
+  },
+  insertText: (text, context, result) => {
     if (state.activeConversationId !== context.conversationId) { notice('The conversation changed before dictation finished.'); return false; }
     const input = $('prompt'), before = input.value.slice(0, context.start), after = input.value.slice(context.end);
-    const inserted = `${before && !/\s$/.test(before) ? ' ' : ''}${text}${after && !/^\s/.test(after) ? ' ' : ''}`;
+    const replaceInPlace = Boolean(result?.willowStyle?.replaceSelection && context.end > context.start);
+    const inserted = replaceInPlace
+      ? text
+      : `${before && !/\s$/.test(before) ? ' ' : ''}${text}${after && !/^\s/.test(after) ? ' ' : ''}`;
     input.value = before + inserted + after; draftChanged();
-    setTimeout(() => { input.focus(); input.setSelectionRange(before.length + inserted.length, before.length + inserted.length); }, 0);
+    setTimeout(() => {
+      input.focus();
+      input.setSelectionRange(before.length + inserted.length, before.length + inserted.length);
+      syncWillowStyleBar();
+    }, 0);
     return true;
   },
 });

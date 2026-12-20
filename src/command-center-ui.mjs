@@ -1,4 +1,6 @@
-// M3ta-OS Liquid Glass Command Center UI (7 Panels, Browser-Safe ESM).
+// QB.ai · M3ta-OS Liquid Glass Command Center UI (8 Panels, Browser-Safe ESM).
+import { buildQbaiConvergenceSnapshot } from './qbai-convergence.mjs';
+import { exportWillowStylePack } from './willow-styles.mjs';
 
 const FALLBACK_LANES = [
   { id: '00', code: '00', name: '00-Inbox', restricted: true, cloudAllowed: false, affineAllowed: false },
@@ -16,6 +18,9 @@ const FALLBACK_TREES = [
   { id: 'th3-m3ta-way', name: 'Th3 M3ta Way' },
   { id: 'meta-lotus-group', name: 'Meta Lotus Group' },
 ];
+
+const FALLBACK_WILLOW_PACK = exportWillowStylePack();
+const FALLBACK_CONVERGENCE = buildQbaiConvergenceSnapshot();
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -42,7 +47,7 @@ function formatGb(bytes, fallbackGb) {
 
 export function setupCommandCenter({ api, getState, onSelectBot, onCloseWorkspace }) {
   if (!document.documentElement.dataset.edition) {
-    document.documentElement.dataset.edition = 'm3ta-os';
+    document.documentElement.dataset.edition = 'qb-ai';
   }
   const drawer = document.getElementById('command-center-drawer');
   const sidebarBtn = document.getElementById('sidebar-command-center');
@@ -55,6 +60,7 @@ export function setupCommandCenter({ api, getState, onSelectBot, onCloseWorkspac
   let snapshot = null;
   let refreshSeq = 0;
   let feedback = null;
+  let activeWillowTab = 'styles';
 
   function syncButtons() {
     const laneCode = String(snapshot?.activeContext?.laneId ?? '03').padStart(2, '0');
@@ -657,6 +663,191 @@ export function setupCommandCenter({ api, getState, onSelectBot, onCloseWorkspac
     return panel;
   }
 
+  function makeCopyButton(label, getText, copiedSummary) {
+    const btn = node('button', 'cc-action-btn cc-copy-btn', label);
+    btn.type = 'button';
+    btn.onclick = async () => {
+      try {
+        await api.copyText(typeof getText === 'function' ? getText() : String(getText));
+        btn.dataset.copied = 'true';
+        btn.textContent = 'Copied!';
+        setFeedback(copiedSummary, 'info');
+        setTimeout(() => {
+          btn.dataset.copied = 'false';
+          btn.textContent = label;
+        }, 2000);
+      } catch (error) {
+        setFeedback(String(error?.message || error), 'error');
+      }
+    };
+    return btn;
+  }
+
+  function renderWillowConvergencePanel(data) {
+    const willow = data?.willowStyles || FALLBACK_WILLOW_PACK;
+    const conv = data?.convergence || FALLBACK_CONVERGENCE;
+    const targets = Array.isArray(willow.targets) ? willow.targets : FALLBACK_WILLOW_PACK.targets;
+    const retired = Array.isArray(willow.retiredTargets) ? willow.retiredTargets : FALLBACK_WILLOW_PACK.retiredTargets;
+    const dictionary = Array.isArray(willow.dictionary) ? willow.dictionary : FALLBACK_WILLOW_PACK.dictionary;
+    const shortcuts = Array.isArray(willow.shortcuts) ? willow.shortcuts : FALLBACK_WILLOW_PACK.shortcuts;
+    const sources = Array.isArray(conv.sources) ? conv.sources : FALLBACK_CONVERGENCE.sources;
+    const pieceParts = Array.isArray(conv.pieceParts) ? conv.pieceParts : FALLBACK_CONVERGENCE.pieceParts;
+
+    const panel = node('section', 'cc-panel');
+    panel.dataset.ccPanel = 'willow-convergence';
+
+    const head = node('header', 'cc-panel-head');
+    const titleWrap = node('div');
+    titleWrap.append(
+      node('span', 'cc-panel-kicker', '08 · QB.ai Super-Assistant Upgrade & Willow Voice Engine'),
+      node('h2', null, 'QB.ai Willow Styles & 5-App Convergence'),
+    );
+    const headRight = node('div', 'cc-banner-controls');
+    headRight.append(
+      pill(`${targets.length} QB.ai Targets · ${targets.length * 2} Styles`, 'gold'),
+      pill('OpenClicky & Roamies Retired -> QB.ai', 'info'),
+      makeCopyButton(
+        'Copy Full Willow Pack JSON',
+        () => JSON.stringify(willow, null, 2),
+        'Copied complete QB.ai Willow Styles Pack JSON to clipboard.',
+      ),
+    );
+    head.append(titleWrap, headRight);
+
+    const tabDefs = [
+      { id: 'styles', label: `QB.ai Willow Styles (${targets.length * 2})` },
+      { id: 'convergence', label: `5-App Merge Matrix (${sources.length} Apps · ${pieceParts.length} Layers)` },
+      { id: 'dictionary', label: `M3ta-OS Dictionary & Shortcuts (${dictionary.length + shortcuts.length})` },
+    ];
+    const tablist = node('div', 'cc-tablist');
+    tablist.setAttribute('role', 'tablist');
+    tablist.setAttribute('aria-label', 'QB.ai Willow Styles and 5-app convergence views');
+
+    const tabButtons = tabDefs.map((tab, idx) => {
+      const btn = node('button', 'cc-tab', tab.label);
+      btn.type = 'button';
+      btn.id = `cc-willow-tab-${tab.id}`;
+      btn.setAttribute('role', 'tab');
+      const selected = activeWillowTab === tab.id;
+      btn.setAttribute('aria-selected', String(selected));
+      btn.setAttribute('aria-controls', `cc-willow-panel-${tab.id}`);
+      btn.tabIndex = selected ? 0 : -1;
+      btn.onclick = () => {
+        activeWillowTab = tab.id;
+        renderSnapshot(snapshot || data || {});
+        document.getElementById(`cc-willow-tab-${tab.id}`)?.focus();
+      };
+      btn.onkeydown = event => {
+        let nextIdx = null;
+        if (event.key === 'ArrowRight') nextIdx = (idx + 1) % tabDefs.length;
+        else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + tabDefs.length) % tabDefs.length;
+        else if (event.key === 'Home') nextIdx = 0;
+        else if (event.key === 'End') nextIdx = tabDefs.length - 1;
+        if (nextIdx !== null) {
+          event.preventDefault();
+          activeWillowTab = tabDefs[nextIdx].id;
+          renderSnapshot(snapshot || data || {});
+          document.getElementById(`cc-willow-tab-${tabDefs[nextIdx].id}`)?.focus();
+        }
+      };
+      return btn;
+    });
+    tablist.append(...tabButtons);
+
+    const tabBody = node('div', 'cc-tabpanel');
+    tabBody.id = `cc-willow-panel-${activeWillowTab}`;
+    tabBody.setAttribute('role', 'tabpanel');
+    tabBody.setAttribute('aria-labelledby', `cc-willow-tab-${activeWillowTab}`);
+    tabBody.tabIndex = 0;
+
+    if (activeWillowTab === 'styles') {
+      const retiredBanner = node(
+        'div',
+        'cc-row-sub',
+        `Target scope locked to QB.ai only — retired standalone Willow targets: ${retired.map(r => r.name).join(', ')} (merged into QB.ai).`,
+      );
+      const grid = node('div', 'cc-willow-grid');
+      for (const target of targets) {
+        const card = node('article', 'cc-row-card cc-willow-card');
+        card.dataset.willowTarget = target.id;
+        const top = node('div', 'cc-row-top');
+        top.append(node('strong', null, target.name), pill(target.leadSeat, 'gold'));
+        const sub = node('div', 'cc-row-sub', `${target.surface} — ${target.summary}`);
+
+        const pairRow = node('div', 'cc-style-pair');
+        for (const style of [target.promptStyle, target.editStyle].filter(Boolean)) {
+          const box = node('div', 'cc-style-box');
+          box.dataset.styleKind = style.kind;
+          const boxTop = node('div', 'cc-row-top');
+          boxTop.append(
+            node('strong', null, style.kind === 'prompt' ? 'Prompt Style' : 'Edit Style'),
+            pill(style.tonePreset, style.kind === 'edit' ? 'gold' : 'info'),
+          );
+          const hint = node('div', 'cc-row-sub', `${style.hotkeyHint} · "${style.calibrationExample?.output || ''}"`);
+          const copyBtn = makeCopyButton(
+            style.kind === 'prompt' ? 'Copy Prompt Style' : 'Copy Edit Style',
+            () => style.willowStyleBlock,
+            `Copied ${style.name} rules for Willow Voice.`,
+          );
+          box.append(boxTop, hint, copyBtn);
+          pairRow.append(box);
+        }
+        card.append(top, sub, pairRow);
+        grid.append(card);
+      }
+      tabBody.append(retiredBanner, grid);
+    } else if (activeWillowTab === 'convergence') {
+      const grid = node('div', 'cc-willow-grid');
+      for (const src of sources) {
+        const card = node('article', 'cc-row-card cc-willow-card');
+        card.dataset.mergeSource = src.id;
+        const top = node('div', 'cc-row-top');
+        top.append(
+          node('strong', null, `${src.name} -> QB.ai`),
+          pill(src.status, src.id === 'freefall' ? 'muted' : 'gold'),
+        );
+        const repoSub = node('div', 'cc-row-sub', `Repo: ${src.repo} · Willow: ${src.willowTargetStatus}`);
+        const list = node('div', 'cc-merge-bullets');
+        for (const item of src.absorbedCapabilities) {
+          list.append(node('div', 'cc-row-sub', `• ${item}`));
+        }
+        card.append(top, repoSub, list);
+        grid.append(card);
+      }
+      const partsRow = node('div', 'cc-dict-chips');
+      for (const part of pieceParts) {
+        partsRow.append(pill(`P${part.part} · ${part.name} (${part.status})`, 'info'));
+      }
+      tabBody.append(grid, partsRow);
+    } else {
+      const actionsRow = node('div', 'cc-row-top');
+      actionsRow.append(
+        node('strong', null, 'M3ta-OS Strict Written Naming Dictionary & Voice Shortcuts for Willow Voice'),
+        makeCopyButton(
+          'Copy Dictionary Terms',
+          () => dictionary.map(d => d.term).join('\n'),
+          `Copied ${dictionary.length} canonical M3ta-OS dictionary terms to clipboard.`,
+        ),
+      );
+      const chips = node('div', 'cc-dict-chips');
+      for (const entry of dictionary) {
+        chips.append(pill(`${entry.term} (${entry.category})`, 'gold'));
+      }
+      const scGrid = node('div', 'cc-willow-grid');
+      for (const sc of shortcuts) {
+        const card = node('div', 'cc-row-card');
+        const top = node('div', 'cc-row-top');
+        top.append(node('strong', null, `Say: "${sc.trigger}"`), pill(sc.targetId, 'info'));
+        card.append(top, node('div', 'cc-row-sub', sc.expansion));
+        scGrid.append(card);
+      }
+      tabBody.append(actionsRow, chips, scGrid);
+    }
+
+    panel.append(head, tablist, tabBody);
+    return panel;
+  }
+
   function renderSnapshot(data) {
     if (!drawer) return;
     const laneCode = String(data?.activeContext?.laneId ?? '03').padStart(2, '0');
@@ -666,9 +857,9 @@ export function setupCommandCenter({ api, getState, onSelectBot, onCloseWorkspac
     const banner = node('header', 'cc-banner');
     const titleBox = node('div', 'cc-banner-title');
     titleBox.append(
-      node('span', 'cc-eyebrow', 'M3ta-OS Liquid Glass Command Center · Deep Navy #001635 · Gold-Orange #C58E33 · Titanium'),
-      node('h1', null, 'Gratis Command Center'),
-      node('p', 'cc-banner-sub', 'QB (:9700) Sole Scheduler & Approval Brain · QBAS (:8765) · OpenFuse (:8797) · Hermes (:8642) · Hover Read-Only Bridge'),
+      node('span', 'cc-eyebrow', 'QB.ai · M3ta-OS Liquid Glass Command Center · Deep Navy #001635 · Gold-Orange #C58E33 · Titanium'),
+      node('h1', null, 'QB.ai Command Center'),
+      node('p', 'cc-banner-sub', 'Qu3bii (QB :9700) Super-Assistant & Sole Scheduler · QBAS (:8765) · OpenFuse (:8797) · Hermes (:8642) · Hover Bridge · Willow Styles'),
     );
 
     const controls = node('div', 'cc-banner-controls');
@@ -706,6 +897,7 @@ export function setupCommandCenter({ api, getState, onSelectBot, onCloseWorkspac
       renderResearchHubPanel(data),
       renderModelFleetPanel(data),
       renderRamGuardPanel(data),
+      renderWillowConvergencePanel(data),
     );
     children.push(grid);
 

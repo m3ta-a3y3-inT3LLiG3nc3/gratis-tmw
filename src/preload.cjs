@@ -27,6 +27,8 @@ api.geminiStatus = () => invoke('orbit:gemini-status');
 api.geminiModels = () => invoke('orbit:gemini-models');
 api.claudeStatus = () => invoke('orbit:claude-status');
 api.microphonePermission = () => invoke('orbit:microphone-permission');
+api.willowStyles = () => invoke('orbit:willow-styles');
+api.willowFormat = value => invoke('orbit:willow-format', value);
 api.transcribeAudio = value => invoke('orbit:transcribe-audio', value);
 api.cancelTranscription = () => invoke('orbit:cancel-transcription');
 api.onVoiceProgress = cb => { const listener = (_e, value) => cb(value); ipcRenderer.on('orbit:voice-progress', listener); return () => ipcRenderer.removeListener('orbit:voice-progress', listener); };

@@ -276,6 +276,105 @@ main.cc-open.workspace-open {
 .cc-panel[data-cc-panel="research-hub"] { grid-column: span 3; }
 .cc-panel[data-cc-panel="model-fleet"] { grid-column: span 3; }
 .cc-panel[data-cc-panel="ram-guard"] { grid-column: span 3; }
+.cc-panel[data-cc-panel="willow-convergence"] { grid-column: span 12; }
+
+.cc-tablist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid rgba(198, 214, 234, 0.20);
+  padding-bottom: 6px;
+}
+
+.cc-tab {
+  min-block-size: 28px;
+  padding: 5px 11px;
+  border-radius: 8px 8px 0 0;
+  border: 1px solid transparent;
+  border-bottom: 2px solid transparent;
+  background: rgba(8, 30, 66, 0.54);
+  color: #B8C9DF;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cc-tab:hover {
+  color: #F5F9FF;
+  background: rgba(197, 142, 51, 0.16);
+}
+
+.cc-tab[aria-selected="true"] {
+  color: #FFF8EC;
+  background: rgba(197, 142, 51, 0.22);
+  border-color: rgba(197, 142, 51, 0.45);
+  border-bottom: 2px solid #E5B159;
+}
+
+.cc-tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cc-willow-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.cc-willow-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cc-style-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 6px;
+}
+
+.cc-style-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(198, 214, 234, 0.18);
+  background: rgba(0, 22, 53, 0.56);
+  min-width: 0;
+}
+
+.cc-style-box[data-style-kind="edit"] {
+  border-color: rgba(197, 142, 51, 0.42);
+}
+
+.cc-copy-btn {
+  align-self: flex-start;
+  min-inline-size: 118px;
+}
+
+.cc-copy-btn[data-copied="true"] {
+  background: rgba(46, 160, 107, 0.30);
+  border-color: rgba(99, 219, 161, 0.65);
+  color: #D9FFEC;
+}
+
+.cc-dict-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cc-merge-bullets {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
 
 .cc-panel-head {
   display: flex;
@@ -677,6 +776,9 @@ main.cc-open.workspace-open {
   .cc-panel,
   .cc-panel[data-cc-panel] {
     grid-column: span 6;
+  }
+  .cc-panel[data-cc-panel="willow-convergence"] {
+    grid-column: span 12;
   }
 }
 

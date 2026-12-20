@@ -65,7 +65,7 @@ else
   TARGET_XDG_CONFIG="${TARGET_HOME}/.config"
 fi
 
-PATTERN_ERE='(^|[^[:alnum:]])(gratis|m3taos\.gratis|m3ta-os-gratis|timon|hermes|openclaw|freefall|t3|t3code)([^[:alnum:]]|$)'
+PATTERN_ERE='(^|[^[:alnum:]])(qbai|qb\.ai|com\.th3m3taway\.qbai|gratis|m3taos\.gratis|m3ta-os-gratis|timon|hermes|openclaw|freefall|t3|t3code)([^[:alnum:]]|$)'
 
 is_allowed_registration() {
   local lower_name="$1"

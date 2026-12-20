@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# M3ta-OS Gratis Command Center — Turnkey MacBook M5 Max Cutover & Timon Export/Ingest Verifier
+# QB.ai Command Center — Turnkey MacBook M5 Max Cutover & Timon Export/Ingest Verifier
 # Enforces:
 #   - QB (:9700) sole scheduler & brain + QBAS (:8765) + OpenFuse (:8797) L3+ visual tap
 #   - Hermes (:8642) active workhorse gateway
@@ -28,9 +28,15 @@ if [[ -n "${TIMON_DIR:-}" ]]; then
   TIMON_DIR_EXPLICIT=1
 fi
 TIMON_DIR="${TIMON_DIR:-${HOME}/.timon}"
-GRATIS_DATA_DIR="${GRATIS_DATA_DIR:-${HOME}/Library/Application Support/M3ta-OS Gratis}"
+if [[ -z "${GRATIS_DATA_DIR:-}" ]]; then
+  if [[ -d "${HOME}/Library/Application Support/QB.ai" || ! -d "${HOME}/Library/Application Support/M3ta-OS Gratis" ]]; then
+    GRATIS_DATA_DIR="${HOME}/Library/Application Support/QB.ai"
+  else
+    GRATIS_DATA_DIR="${HOME}/Library/Application Support/M3ta-OS Gratis"
+  fi
+fi
 if [[ "${HOST_OS}" != "Darwin" && "${GRATIS_DATA_DIR}" == *"/Library/Application Support/"* ]]; then
-  GRATIS_DATA_DIR="${HOME}/.cache/m3ta-os-gratis-data"
+  GRATIS_DATA_DIR="${HOME}/.cache/qbai-data"
 fi
 ICM_INGEST_DIR="${ICM_INGEST_DIR:-${GRATIS_DATA_DIR}/timon-icm-ingest}"
 TIMON_BACKUP_DIR="${TIMON_BACKUP_DIR:-}"
@@ -53,7 +59,7 @@ Modes (if none specified, runs --preflight --export-timon --bringup --verify-cut
   --export-timon         Create dated backup of $HOME/.timon and ingest agents, MCPs, and
                          QB (:9700) routines into isolated Th3 M3ta Way / Meta Lotus Group trees.
   --bringup              Scrub PAYG API keys, verify public distribution safety, optionally
-                         package macOS app (--build-app), and launch M3ta-OS Gratis foreground UI.
+                         package macOS app (--build-app), and launch QB.ai foreground UI.
   --verify-cutover       Assert all live ports, RAM guard, no-launchctl, and Timon INGEST-MANIFEST
                          read-back checks pass; emit GO_FOR_TIMON_REMOVAL=true only on 100% pass.
 
@@ -375,7 +381,7 @@ if [[ "${RUN_EXPORT_TIMON}" -eq 1 ]]; then
 fi
 
 if [[ "${RUN_BRINGUP}" -eq 1 ]]; then
-  echo "=== Bringing Up M3ta-OS Gratis Command Center ==="
+  echo "=== Bringing Up QB.ai Command Center ==="
   (cd "${REPO_ROOT}" && node scripts/verify-public.mjs)
   bash "${REPO_ROOT}/scripts/verify-no-launchctl.sh" --repo "${REPO_ROOT}"
 
@@ -395,15 +401,19 @@ if [[ "${RUN_BRINGUP}" -eq 1 ]]; then
   fi
 
   MAC_ARCH="$(node -p process.arch)"
-  MAC_APP_BUNDLE="${REPO_ROOT}/release/M3ta-OS Gratis-darwin-${MAC_ARCH}/M3ta-OS Gratis.app"
+  MAC_APP_BUNDLE="${REPO_ROOT}/release/QB.ai-darwin-${MAC_ARCH}/QB.ai.app"
+  LEGACY_MAC_APP_BUNDLE="${REPO_ROOT}/release/M3ta-OS Gratis-darwin-${MAC_ARCH}/M3ta-OS Gratis.app"
+  if [[ ! -d "${MAC_APP_BUNDLE}" && -d "${LEGACY_MAC_APP_BUNDLE}" ]]; then
+    MAC_APP_BUNDLE="${LEGACY_MAC_APP_BUNDLE}"
+  fi
 
   if [[ "${DRY_RUN}" -eq 0 && "${GRATIS_SKIP_ELECTRON_LAUNCH:-0}" != "1" ]]; then
     if [[ "${HOST_OS}" == "Darwin" && -d "${MAC_APP_BUNDLE}" ]]; then
       open -a "${MAC_APP_BUNDLE}"
-      echo "[OK] Launched M3ta-OS Gratis.app (${MAC_APP_BUNDLE}, foreground app, zero launchctl daemons)."
+      echo "[OK] Launched QB.ai (${MAC_APP_BUNDLE}, foreground app, zero launchctl daemons)."
     else
       (cd "${REPO_ROOT}" && nohup npx electron . >/dev/null 2>&1 &)
-      echo "[OK] Launched M3ta-OS Gratis via Electron (foreground process, zero launchctl daemons)."
+      echo "[OK] Launched QB.ai via Electron (foreground process, zero launchctl daemons)."
     fi
   else
     echo "[OK] Bring-up verification complete (Electron launch skipped via dry-run / GRATIS_SKIP_ELECTRON_LAUNCH)."

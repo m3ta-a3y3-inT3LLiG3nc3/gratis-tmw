@@ -59,17 +59,17 @@ try{
  await page.evaluate(async()=>{const state=await window.orbit.snapshot();await window.orbit.setDraft({conversationId:state.activeConversationId,text:document.querySelector('#prompt').value});await window.orbit.updateBot({id:state.activeBotId,instructions:'Reply briefly.'});});
  assert.equal(await page.locator('.custom-option input').count(),0);assert.match(await page.locator('.custom-option').innerText(),/Something else/);assert.doesNotMatch(await page.locator('.question-card').innerText(),/My custom intention/);assert.equal(await page.locator('#prompt').inputValue(),'My custom intention belongs in one editor.');await capture('single-editor.png');
  const beforeChoice=requests;await page.locator('.question-option').first().evaluate(button=>{button.click();button.click();});await page.locator('#stop').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('.message[data-status="streaming"] .markdown'));assert.equal(requests,beforeChoice+1);assert.equal(await page.locator('#prompt').inputValue(),'');await page.locator('#stop').click();await page.locator('#stop').waitFor({state:'hidden'});
- // Verify Liquid Glass theme (#001635 navy + #C58E33 gold-orange + titanium blur) & all 7 Command Center panels.
+ // Verify Liquid Glass theme (#001635 navy + #C58E33 gold-orange + titanium blur) & all 8 QB.ai Command Center panels.
  await page.evaluate(async()=>{await window.orbit.ccSchedule({title:'Partner Staging Check',prompt:'Stage draft summary for QB (:9700) review.',timing:{kind:'interval',minutes:60,timezone:'UTC'}});});
  await page.locator('#sidebar-command-center').click();
  await page.locator('#command-center-drawer').waitFor({state:'visible'});
- await page.waitForFunction(()=>document.querySelectorAll('#command-center-drawer .cc-panel').length===7&&Boolean(document.querySelector('[data-testid="cc-visual-tap-approve"]')));
+ await page.waitForFunction(()=>document.querySelectorAll('#command-center-drawer .cc-panel').length===8&&Boolean(document.querySelector('[data-testid="cc-visual-tap-approve"]')));
  const liquidGlass=await page.evaluate(()=>{
   const root=getComputedStyle(document.documentElement),body=getComputedStyle(document.body),panel=getComputedStyle(document.querySelector('.cc-panel'));
   return{bgToken:root.getPropertyValue('--bg').trim().toLowerCase(),accentToken:root.getPropertyValue('--accent').trim().toLowerCase(),bodyBg:body.backgroundColor,backdrop:panel.backdropFilter||panel.webkitBackdropFilter};
  });
  assert.equal(liquidGlass.bgToken,'#001635');assert.equal(liquidGlass.accentToken,'#c58e33');assert.equal(liquidGlass.bodyBg,'rgb(0, 22, 53)');assert.match(liquidGlass.backdrop,/blur/);
- for(const panelId of ['approvals','roster','lanes','boards','research-hub','model-fleet','ram-guard'])assert.equal(await page.locator(`.cc-panel[data-cc-panel="${panelId}"]`).isVisible(),true);
+ for(const panelId of ['approvals','roster','lanes','boards','research-hub','model-fleet','ram-guard','willow-convergence'])assert.equal(await page.locator(`.cc-panel[data-cc-panel="${panelId}"]`).isVisible(),true);
  const tapBtn=page.locator('[data-testid="cc-visual-tap-approve"]').first();
  const overrideCheck=page.locator('.cc-panel[data-cc-panel="approvals"] .cc-override-check input[type="checkbox"]').first();
  if(await overrideCheck.count()){await overrideCheck.check();await page.locator('.cc-panel[data-cc-panel="approvals"] .cc-override-controls input[type="text"]').first().fill('UI test L3+ Visual Tap approval');}

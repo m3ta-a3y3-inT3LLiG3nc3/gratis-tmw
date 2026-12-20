@@ -775,8 +775,8 @@ test('mac-cutover.sh handles Darwin vm_stat RAM Guard, package:mac + native bina
   const expectedBundleDir = path.join(
     fakeRepo,
     'release',
-    `M3ta-OS Gratis-darwin-${process.arch}`,
-    'M3ta-OS Gratis.app',
+    `QB.ai-darwin-${process.arch}`,
+    'QB.ai.app',
   );
 
   const mockNpm = path.join(mockBinDir, 'npm');

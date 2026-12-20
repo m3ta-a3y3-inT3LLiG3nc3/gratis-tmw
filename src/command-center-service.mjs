@@ -22,6 +22,8 @@ import {
   GENESIS_HASH,
 } from './qbas-bridge.mjs';
 import { validateTiming } from './schedules.mjs';
+import { buildQbaiConvergenceSnapshot } from './qbai-convergence.mjs';
+import { exportWillowStylePack } from './willow-styles.mjs';
 
 const BYTES_PER_GB = 1024 ** 3;
 
@@ -768,6 +770,14 @@ export class CommandCenterService {
         ],
       },
       ramGuard,
+      product: {
+        id: 'qb-ai',
+        name: 'QB.ai',
+        assistant: 'Qu3bii (QB)',
+        bundleId: 'com.th3m3taway.qbai',
+      },
+      willowStyles: exportWillowStylePack(),
+      convergence: buildQbaiConvergenceSnapshot(),
     };
   }
 

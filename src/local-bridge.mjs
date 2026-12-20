@@ -2,6 +2,13 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmod, mkdir, open, rename, unlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
+import {
+  RetiredWillowTargetError,
+  assertSupportedWillowTarget,
+  exportWillowStylePack,
+  formatWithWillowStyle,
+  resolveWillowStyle,
+} from './willow-styles.mjs';
 
 export const LOCAL_BRIDGE_HOST = '127.0.0.1';
 export const LOCAL_BRIDGE_DEFAULT_PORT = 9783;
@@ -67,7 +74,16 @@ function validateDispatchPayload(raw) {
     throw err;
   }
 
-  const { botName, conversationId, prompt, source } = raw;
+  const {
+    botName,
+    conversationId,
+    prompt,
+    source,
+    willowStyleId,
+    willowTargetId,
+    willowKind,
+    selectedText,
+  } = raw;
 
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 32_768) {
     const err = new Error('Dispatch requires a non-empty prompt string.');
@@ -107,11 +123,49 @@ function validateDispatchPayload(raw) {
     throw err;
   }
 
+  let cleanWillowStyleId;
+  if (willowStyleId !== undefined && willowStyleId !== null && String(willowStyleId).trim()) {
+    cleanWillowStyleId = String(willowStyleId).trim();
+    assertSupportedWillowTarget(cleanWillowStyleId);
+    resolveWillowStyle({ styleId: cleanWillowStyleId });
+  }
+
+  let cleanWillowTargetId;
+  if (willowTargetId !== undefined && willowTargetId !== null && String(willowTargetId).trim()) {
+    cleanWillowTargetId = String(willowTargetId).trim();
+    assertSupportedWillowTarget(cleanWillowTargetId);
+    resolveWillowStyle({ targetId: cleanWillowTargetId });
+  }
+
+  let cleanWillowKind;
+  if (willowKind !== undefined && willowKind !== null && String(willowKind).trim()) {
+    cleanWillowKind = String(willowKind).trim().toLowerCase();
+    if (!['auto', 'prompt', 'edit'].includes(cleanWillowKind)) {
+      const err = new Error('willowKind must be "auto", "prompt", or "edit".');
+      err.code = 'INVALID_DISPATCH_PAYLOAD';
+      throw err;
+    }
+  }
+
+  let cleanSelectedText;
+  if (selectedText !== undefined && selectedText !== null) {
+    if (typeof selectedText !== 'string' || selectedText.length > 32_768) {
+      const err = new Error('selectedText must be a string under 32,768 characters.');
+      err.code = 'INVALID_DISPATCH_PAYLOAD';
+      throw err;
+    }
+    cleanSelectedText = selectedText;
+  }
+
   return {
     ...(cleanBotName ? { botName: cleanBotName } : {}),
     ...(cleanConversationId ? { conversationId: cleanConversationId } : {}),
     prompt: prompt.trim(),
     source: source.trim(),
+    ...(cleanWillowStyleId ? { willowStyleId: cleanWillowStyleId } : {}),
+    ...(cleanWillowTargetId ? { willowTargetId: cleanWillowTargetId } : {}),
+    ...(cleanWillowKind ? { willowKind: cleanWillowKind } : {}),
+    ...(cleanSelectedText !== undefined ? { selectedText: cleanSelectedText } : {}),
   };
 }
 
@@ -189,7 +243,7 @@ export async function startLocalBridge({
         const address = server.address();
         sendJson(res, 200, {
           ok: true,
-          service: 'm3ta-os-gratis-local-bridge',
+          service: 'qbai-local-bridge',
           consolePartner: 'http://127.0.0.1:9782',
           host: LOCAL_BRIDGE_HOST,
           port: typeof address === 'object' && address ? address.port : port,
@@ -203,6 +257,18 @@ export async function startLocalBridge({
           error: String(error?.message || error).slice(0, 300),
         });
       }
+      return;
+    }
+
+    if (pathname === '/v1/willow-styles') {
+      if (req.method !== 'GET') {
+        sendJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED', error: 'Use GET /v1/willow-styles.' });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        willowStyles: exportWillowStylePack(),
+      });
       return;
     }
 
@@ -243,14 +309,44 @@ export async function startLocalBridge({
       } catch (error) {
         sendJson(res, 400, {
           ok: false,
-          code: error?.code || 'INVALID_DISPATCH_PAYLOAD',
+          code: error instanceof RetiredWillowTargetError ? error.code : (error?.code || 'INVALID_DISPATCH_PAYLOAD'),
           error: error.message,
         });
         return;
       }
 
       try {
-        const result = await onDispatch(validated);
+        let dispatchPayload = validated;
+        let appliedWillowStyle = null;
+        if (
+          validated.willowStyleId
+          || validated.willowTargetId
+          || validated.willowKind
+          || validated.selectedText !== undefined
+        ) {
+          const styled = await formatWithWillowStyle(validated.prompt, {
+            styleId: validated.willowStyleId || '',
+            targetId: validated.willowTargetId || 'auto',
+            kind: validated.willowKind || 'auto',
+            selectedText: validated.selectedText || '',
+          });
+          appliedWillowStyle = {
+            styleId: styled.styleId,
+            styleName: styled.styleName,
+            targetId: styled.targetId,
+            targetName: styled.targetName,
+            kind: styled.kind,
+            replaceSelection: styled.replaceSelection,
+          };
+          dispatchPayload = {
+            ...validated,
+            rawPrompt: validated.prompt,
+            prompt: styled.text,
+            willowStyle: appliedWillowStyle,
+          };
+        }
+
+        const result = await onDispatch(dispatchPayload);
         sendJson(res, 200, {
           ok: true,
           dispatched: true,
@@ -259,10 +355,14 @@ export async function startLocalBridge({
             ...(validated.conversationId ? { conversationId: validated.conversationId } : {}),
             source: validated.source,
           },
+          ...(appliedWillowStyle ? { willowStyle: appliedWillowStyle, styledPrompt: dispatchPayload.prompt } : {}),
           result: result ?? null,
         });
       } catch (error) {
-        const blocked = error?.code === 'PRIVACY_FENCE_BLOCKED' || error?.code === 'DEPRECATED_SURFACE';
+        const blocked =
+          error?.code === 'PRIVACY_FENCE_BLOCKED'
+          || error?.code === 'DEPRECATED_SURFACE'
+          || error?.code === 'ENTITY_TREE_MIX_FORBIDDEN';
         sendJson(res, blocked ? 403 : 500, {
           ok: false,
           code: error?.code || 'DISPATCH_FAILED',

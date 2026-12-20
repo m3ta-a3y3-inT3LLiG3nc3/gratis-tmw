@@ -157,10 +157,10 @@ export async function runShadowProofs({
     // PHASE 0 PROOF: Edition Overlay, 11-Bot Fleet, 4 Mission Rooms, Backups & No-launchctl
     // =========================================================================
     const edition = JSON.parse(await readFile(path.join(REPO_ROOT, 'edition.json'), 'utf8'));
-    assert.equal(edition.id, 'm3ta-os');
-    assert.equal(edition.name, 'M3ta-OS Gratis');
-    assert.equal(edition.dataFolder, 'M3ta-OS Gratis');
-    assert.equal(edition.bundleId, 'com.th3m3taway.m3taos.gratis');
+    assert.equal(edition.id, 'qb-ai');
+    assert.equal(edition.name, 'QB.ai');
+    assert.equal(edition.dataFolder, 'QB.ai');
+    assert.equal(edition.bundleId, 'com.th3m3taway.qbai');
     assert.equal(edition.starterBots.length, 11);
     assert.equal(edition.starterRooms.length, 4);
 

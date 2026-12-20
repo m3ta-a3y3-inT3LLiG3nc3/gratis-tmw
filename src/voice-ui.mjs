@@ -48,8 +48,9 @@ export function setupVoiceInput({api,getContext,insertText,isBusy,notice,onState
   function friendlyError(error) {
     const message=String(error?.message||error);
     if(/silent|no clear speech/i.test(message))return 'No speech detected. Try recording again.';
-    if(/microphone|notallowed|permission/i.test(message))return 'Allow Gratis to use your microphone in System Settings → Privacy & Security → Microphone.';
+    if(/microphone|notallowed|permission/i.test(message))return 'Allow QB.ai to use your microphone in System Settings → Privacy & Security → Microphone.';
     if(/too large|8 MB|two minutes/i.test(message))return 'Try a shorter recording.';
+    if(/retired/i.test(message))return message;
     return 'Could not transcribe that recording. Please try again.';
   }
   async function record() {
@@ -76,10 +77,19 @@ export function setupVoiceInput({api,getContext,insertText,isBusy,notice,onState
           const audioBase64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(blob);});
           if(token!==generation)return;
           requestId=crypto.randomUUID();
-          const result=await api.transcribeAudio({requestId,audioBase64,mimeType});
+          const result=await api.transcribeAudio({
+            requestId,
+            audioBase64,
+            mimeType,
+            ...(context?.willowStyleId ? { willowStyleId: context.willowStyleId } : {}),
+            ...(context?.willowTargetId ? { willowTargetId: context.willowTargetId } : {}),
+            ...(context?.willowKind ? { willowKind: context.willowKind } : {}),
+            ...(context?.selectedText ? { selectedText: context.selectedText } : {}),
+            ...(context?.activePanel ? { activePanel: context.activePanel } : {}),
+          });
           if(token!==generation)return;
           const target=context;requestId=null;context=null;setPhase('idle');
-          if(insertText(result.text,target)&&result.warning)notice('Your transcript is ready. Some punctuation may need a quick check.');
+          if(insertText(result.text,target,result)&&result.warning)notice('Your transcript is ready. Some punctuation may need a quick check.');
         } catch(error) {
           if(token!==generation)return;
           requestId=null;context=null;setPhase('idle');notice(friendlyError(error));

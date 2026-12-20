@@ -7,8 +7,17 @@ const { pathToFileURL } = require('node:url');
 const edition=require('../edition.json');
 app.setName(edition.name);
 const dataOverride = process.env.GRATIS_DATA_DIR;
-const dataDir = dataOverride || (app.isPackaged
-  ? path.join(app.getPath('appData'), edition.dataFolder, 'data') : path.resolve(__dirname, '../data'));
+const resolvePackagedDataDir = () => {
+  const appData = app.getPath('appData');
+  const preferred = path.join(appData, edition.dataFolder, 'data');
+  if (require('node:fs').existsSync(preferred)) return preferred;
+  if (edition.legacyDataFolder) {
+    const legacy = path.join(appData, edition.legacyDataFolder, 'data');
+    if (require('node:fs').existsSync(legacy)) return legacy;
+  }
+  return preferred;
+};
+const dataDir = dataOverride || (app.isPackaged ? resolvePackagedDataDir() : path.resolve(__dirname, '../data'));
 app.setPath('userData', path.join(dataDir, 'electron'));
 require('node:fs').mkdirSync(app.getPath('userData'), { recursive: true, mode: 0o700 });
 if (!app.requestSingleInstanceLock()) app.exit(0);
@@ -128,11 +137,11 @@ app.whenReady().then(async () => {
   if (app.isPackaged && !dataOverride) {
     const primary = service.snapshot().bots[0];
     if (primary?.name === 'Personal assistant' && primary.instructions === 'Be helpful, clear, and concise.')
-      await service.updateBot({ id: primary.id, name: 'Gratis' });
+      await service.updateBot({ id: primary.id, name: edition.name });
   }
   if(secureStorageAccess.locked)throw new Error('Secure storage is locked.');
   window = new BrowserWindow({ width: 1496, height: 938, minWidth: 512, minHeight: 520, show: false,
-    title: edition.name, backgroundColor: edition.id === 'm3ta-os' ? '#001635' : '#121212', titleBarStyle: 'hiddenInset', trafficLightPosition: { x:16,y:15 },
+    title: edition.name, backgroundColor: ['qb-ai', 'm3ta-os'].includes(edition.id) ? '#001635' : '#121212', titleBarStyle: 'hiddenInset', trafficLightPosition: { x:16,y:15 },
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: true } });
   let workspaceFullscreen=false,priorFullscreen=false,priorSimpleFullscreen=false;
@@ -280,6 +289,27 @@ app.whenReady().then(async () => {
   for (const ch of ['orbit:cc-schedule', 'orbit:command-center-schedule']) {
     ipcMain.handle(ch, async (e, value) => { authorized(e); const res = await (await ensureCommandCenter()).submitScheduleViaQb(value || {}); void emitCommandCenterChanged(); return res; });
   }
+  ipcMain.handle('orbit:willow-styles', async e => {
+    authorized(e);
+    const { exportWillowStylePack } = await import('./willow-styles.mjs');
+    return exportWillowStylePack();
+  });
+  ipcMain.handle('orbit:willow-format', async (e, value) => {
+    authorized(e);
+    const { formatWithWillowStyle } = await import('./willow-styles.mjs');
+    const snap = service.snapshot();
+    const activeConv = snap.conversations.find(c => c.id === snap.activeConversationId) || null;
+    const activeBot = snap.bots.find(b => b.id === snap.activeBotId) || null;
+    return formatWithWillowStyle(String(value?.spokenText || ''), {
+      styleId: value?.styleId || '',
+      targetId: value?.targetId || 'auto',
+      kind: value?.kind || 'auto',
+      selectedText: typeof value?.selectedText === 'string' ? value.selectedText.slice(0, 32000) : '',
+      conversation: activeConv,
+      bot: activeBot,
+      activePanel: value?.activePanel || '',
+    });
+  });
   ipcMain.handle('orbit:transcribe-audio', async (e, value) => {
     authorized(e);
     if (!value || !/^[a-f0-9-]{36}$/i.test(value.requestId || '')) throw new Error('Invalid recording request.');
@@ -287,8 +317,10 @@ app.whenReady().then(async () => {
     const { transcribeAudio } = await import('./voice.mjs');
     const job = { id: value.requestId, controller: new AbortController(), promise: null };
     voiceTask = job;
-    const snap = service.snapshot(), activeBot = snap.bots.find(b => b.id === snap.activeBotId);
-    job.promise = transcribeAudio(value, { dataDir, settings: { ...snap.settings, provider: activeBot?.provider || snap.settings.provider }, signal: job.controller.signal, onProgress: message => {
+    const snap = service.snapshot();
+    const activeConv = snap.conversations.find(c => c.id === snap.activeConversationId) || null;
+    const activeBot = snap.bots.find(b => b.id === snap.activeBotId) || null;
+    job.promise = transcribeAudio(value, { dataDir, conversation: activeConv, bot: activeBot, settings: { ...snap.settings, provider: activeBot?.provider || snap.settings.provider }, signal: job.controller.signal, onProgress: message => {
       if (window && !window.isDestroyed()) window.webContents.send('orbit:voice-progress', { requestId: job.id, message });
     } });
     try { return await job.promise; } finally { if (voiceTask === job) voiceTask = null; }
@@ -340,7 +372,7 @@ app.whenReady().then(async () => {
     const snapshot = service.snapshot();
     const conversation = snapshot.conversations.find(c => c.id === snapshot.activeConversationId);
     const json = kind === 'workspace';
-    const result = await dialog.showSaveDialog(window,{title:json?'Export local workspace':'Export conversation',defaultPath:json?'gratis-workspace.json':'conversation.txt',filters:[{name:json?'JSON':'Text',extensions:[json?'json':'txt']}]});
+    const result = await dialog.showSaveDialog(window,{title:json?'Export local workspace':'Export conversation',defaultPath:json?'qbai-workspace.json':'conversation.txt',filters:[{name:json?'JSON':'Text',extensions:[json?'json':'txt']}]});
     if(result.canceled || !result.filePath) return false;
     const content = json ? JSON.stringify(snapshot,null,2) : conversation.messages.map(m => `${m.role.toUpperCase()}\n${m.content}`).join('\n\n');
     await fs.writeFile(result.filePath,content,'utf8'); return true;
@@ -357,8 +389,8 @@ app.whenReady().then(async () => {
   if (process.env.GRATIS_TEST_HIDDEN !== '1') window.show();
 }).catch(async error => {
   await releaseDataLock?.();console.error(error);
-  if(secureStorageAccess?.locked){const {response}=await dialog.showMessageBox({type:'warning',title:'Gratis is locked',message:'Secure storage could not be opened.',detail:'Your chats, settings and encrypted credentials have not been reset. Unlock your operating-system keychain, then choose Try again. Gratis will not keep asking in the background.',buttons:['Quit','Try again'],defaultId:0,cancelId:0});if(response===1)app.relaunch();}
-  else dialog.showErrorBox('Gratis could not start', error.message);
+  if(secureStorageAccess?.locked){const {response}=await dialog.showMessageBox({type:'warning',title:`${edition.name} is locked`,message:'Secure storage could not be opened.',detail:`Your chats, settings and encrypted credentials have not been reset. Unlock your operating-system keychain, then choose Try again. ${edition.name} will not keep asking in the background.`,buttons:['Quit','Try again'],defaultId:0,cancelId:0});if(response===1)app.relaunch();}
+  else dialog.showErrorBox(`${edition.name} could not start`, error.message);
   app.exit(1);
 });
 app.on('window-all-closed', () => app.quit());

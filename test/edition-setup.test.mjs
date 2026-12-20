@@ -36,9 +36,12 @@ test('starter roles apply only once to a new profile, never over an existing cha
   }
 });
 
-test('M3ta-OS Gratis edition seeds all 11 ICM bots (computer: false) and 4 pinned QB-led Mission Rooms onto a fresh profile', async () => {
-  const dataDir = await mkdtemp(join(tmpdir(), 'gratis-m3taos-edition-'));
+test('QB.ai edition seeds all 11 ICM bots (computer: false) and 4 pinned QB-led Mission Rooms onto a fresh profile', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'qbai-m3taos-edition-'));
   const edition = JSON.parse(await readFile(new URL('../edition.json', import.meta.url), 'utf8'));
+  assert.equal(edition.id, 'qb-ai');
+  assert.equal(edition.name, 'QB.ai');
+  assert.equal(edition.bundleId, 'com.th3m3taway.qbai');
   const s = new ChatService({ dataDir });
   try {
     await s.init();
@@ -49,6 +52,8 @@ test('M3ta-OS Gratis edition seeds all 11 ICM bots (computer: false) and 4 pinne
     assert.equal(qb.name, 'Qu3bii (QB)');
     assert.equal(qb.provider, 'gemini');
     for (const token of [
+      'QB.ai',
+      'Willow Styles',
       'QB (:9700)',
       'QBAS (:8765)',
       'OpenFuse Approvals Inbox (:8797)',
