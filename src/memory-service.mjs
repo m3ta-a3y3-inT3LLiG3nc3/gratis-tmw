@@ -2,6 +2,7 @@ import {join} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {MemoryVault,safeMemoryText,sensitiveMemory} from './memory-vault.mjs';
 import {extractMemory} from './memory-extract.mjs';
+import {assertPrivacyFence} from './privacy-fence.mjs';
 const normalized=s=>String(s).normalize('NFKC').replace(/\s+/g,' ').trim();
 const packetRows=rows=>rows.map(r=>({id:r.id,title:r.title,content:r.content,scope:r.scope,kind:r.kind||'fact',recordedAt:r.updatedAt,validFrom:r.validFrom,sources:r.sources?.map(s=>({conversationId:s.conversationId,messageId:s.messageId,quote:s.quote}))}));
 export class MemoryService{
@@ -21,7 +22,7 @@ export class MemoryService{
  async search(conversationId,{query,at,view=false}={}){this.ready();const context=this.context(conversationId,{view});const timestamp=at?Date.parse(at):this.now();if(!Number.isFinite(timestamp))throw new Error('Choose a valid memory date.');const vector=await this.embeddings?.embed(query,{timeout:600}).catch(()=>null);return packetRows(this.vault.recall(context,String(query||''),{at:timestamp,vector,limit:12}));}
  source(conversationId,messageId,quote){const c=this.service._conversation(conversationId),m=this.messages(c).find(m=>m.id===messageId&&m.role==='user');if(!m||!quote||!normalized(m.content).includes(normalized(quote)))throw new Error('This memory needs a quote from your current message.');return{messageId:m.id,conversationId:c.id,quote:safeMemoryText(quote).slice(0,2000),at:m.createdAt,kind:'conversation'};}
  async learn(conversationId,input,{manual=false,generation}={}){
-  this.ready();if(!manual&&!this.vault.state.enabled)return{status:'paused'};const context=this.context(conversationId,{view:manual}),c=this.service._conversation(conversationId);if(this.service.deletingThreads.has(context.rootId))return{status:'cancelled'};let scope=input.scope||'thread';if(context.group&&scope==='bot')scope='thread';
+  this.ready();await assertPrivacyFence({text:[input?.title||'',input?.content||'',input?.quote||''].join('\n'),metadata:input?.metadata||null,surface:'memory-vault:learn'});if(!manual&&!this.vault.state.enabled)return{status:'paused'};const context=this.context(conversationId,{view:manual}),c=this.service._conversation(conversationId);if(this.service.deletingThreads.has(context.rootId))return{status:'cancelled'};let scope=input.scope||'thread';if(context.group&&scope==='bot')scope='thread';
   if(!manual&&scope==='profile'){
    if(/\b(this (?:trip|task|example|reply|time|conversation)|for (?:this|the) (?:trip|task|example|reply)|hypothetical|pretend|imagine|my (?:friend|colleague|partner))\b/i.test(input.quote||''))scope='thread';
    if(!/\b(I (?:am|live|work|prefer|like|want|use|speak)|my (?:name|home|job|role|preferred)|call me|always|remember (?:that )?I)\b/i.test(input.quote||''))scope='thread';
@@ -48,7 +49,7 @@ export class MemoryService{
  }
  async invalidateSessionsFor(ids,known=new Set()){
   const affected=new Set(known);for(const c of this.service.state.conversations)if(c.messages.some(m=>m.memoryRefs?.some(id=>ids.includes(id))))affected.add(c.id);
-  for(const cid of affected){const c=this.service.state.conversations.find(c=>c.id===cid);if(!c)continue;if(this.service.tasks.has(cid))await this.service.stop({conversationId:cid});c.claudeSession=null;c.codexSession=null;const blocked=new Set(this.vault.state.cuts[cid]||[]);for(const m of c.messages)if(blocked.has(m.id))m.memoryBlocked=true;}
+  for(const cid of affected){const c=this.service.state.conversations.find(c=>c.id===cid);if(!c)continue;if(this.service.tasks.has(cid))await this.service.stop({conversationId:cid});c.claudeSession=null;c.codexSession=null;c.geminiSession=null;const blocked=new Set(this.vault.state.cuts[cid]||[]);for(const m of c.messages)if(blocked.has(m.id))m.memoryBlocked=true;}
   await this.service._changed();
  }
  async restrictBot(botId){
@@ -72,6 +73,7 @@ export class MemoryService{
  async enqueue(c,assistant){
   if(this.status!=='ready'||!this.vault.state.enabled||c.parentThreadId||assistant.status!=='complete'||c.pendingComputerHelp||(c.teamExchanges||[]).some(e=>e.status==='waiting_for_user'))return;
   const user=this.messages(c).findLast(m=>m.role==='user');if(!user||user.memoryBlocked)return;
+  await assertPrivacyFence({text:[user.content||'',assistant.content||''].join('\n'),surface:'memory-vault:enqueue'});
   const id=createHash('sha256').update(c.id+'/'+user.id).digest('hex');await this.vault.enqueue({id,conversationId:c.id,context:this.context(c.id),user:{id:user.id,text:safeMemoryText(user.content).slice(0,16000),at:user.createdAt},reply:safeMemoryText(assistant.content).slice(-6000),memoryRefs:[...(assistant.memoryRefs||[])],tools:(assistant.activities||[]).filter(a=>a.status==='complete').slice(-12).map(a=>({name:a.name,action:a.input?.action,result:safeMemoryText(a.result?.output).slice(0,400),receiptId:a.result?.receiptId}))});this.schedule();this.changed();
  }
  schedule(){if(this.closing||this.timer||this.running||this.status!=='ready')return;this.timer=setTimeout(()=>{this.timer=null;this.running=this.run().finally(()=>{this.running=null;this.changed();});},350);this.timer.unref?.();}
@@ -81,11 +83,12 @@ export class MemoryService{
    const c=this.service.state.conversations.find(c=>c.id===job.conversationId);if(!c||this.vault.state.cuts[c.id]?.includes(job.user.id)||job.generation!==this.vault.state.privacyRevision){await this.vault.finishJob(job.id);continue;}
    this.controller=new AbortController();this.activeJob=job;await this.vault.jobState(job.id,{status:'processing',attempts:job.attempts+1});this.changed();
    try{
+    await assertPrivacyFence({text:[job.user?.text||'',job.reply||''].join('\n'),surface:'memory-vault:extract'});
     const context=this.context(c.id),knownFacts=this.vault.current(context),value=await this.extractor({job,settings:structuredClone(this.service.state.settings),workspaceDir:join(this.directory,'memory-workspaces',job.id),signal:this.controller.signal,knownFacts});this.controller.signal.throwIfAborted();
     if(job.generation!==this.vault.state.privacyRevision)continue;
     for(const fact of value.facts){if(!fact||typeof fact.quote!=='string'||!normalized(job.user.text).includes(normalized(fact.quote))||!fact.quote.trim())continue;await this.learn(c.id,{...fact,messageId:job.user.id},{generation:job.generation});}
     this.controller.signal.throwIfAborted();
-    if(value.episode?.summary&&!sensitiveMemory(value.episode.summary))await this.vault.addEpisode(context,{scope:context.group?'thread':'bot',scopeId:context.group?context.rootId:context.botId,jobId:job.id,memoryRefs:job.memoryRefs||[],title:value.episode.title||'Conversation',content:safeMemoryText(value.episode.summary).slice(0,6000),sources:[{messageId:job.user.id,conversationId:c.id,quote:job.user.text.slice(0,1000),at:job.user.at,kind:'conversation'}]},{generation:job.generation});
+    if(value.episode?.summary&&!sensitiveMemory(value.episode.summary))await assertPrivacyFence({text:`${value.episode.title||''}\n${value.episode.summary}`,surface:'memory-vault:episode'}).then(()=>this.vault.addEpisode(context,{scope:context.group?'thread':'bot',scopeId:context.group?context.rootId:context.botId,jobId:job.id,memoryRefs:job.memoryRefs||[],title:value.episode.title||'Conversation',content:safeMemoryText(value.episode.summary).slice(0,6000),sources:[{messageId:job.user.id,conversationId:c.id,quote:job.user.text.slice(0,1000),at:job.user.at,kind:'conversation'}]},{generation:job.generation})).catch(()=>{});
     this.controller.signal.throwIfAborted();
     if(value.task&&this.vault.state.tasks[context.rootId]?.userMessageId===job.user.id)await this.vault.mutate(s=>{if(s.privacyRevision!==job.generation)return{};const t=s.tasks[context.rootId];t.constraints=Array.isArray(value.task.constraints)?value.task.constraints.filter(x=>typeof x==='string').slice(0,8).map(x=>x.slice(0,500)):[];t.nextSteps=Array.isArray(value.task.nextSteps)?value.task.nextSteps.filter(x=>typeof x==='string').slice(0,3).map(x=>x.slice(0,500)):[];return{};});
     await this.vault.finishJob(job.id);void this.indexPending();

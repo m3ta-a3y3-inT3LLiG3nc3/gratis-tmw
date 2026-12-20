@@ -9,7 +9,7 @@ export class TeamCoordinator {
  root(conversation){return conversation.parentThreadId?this.service._conversation(conversation.parentThreadId):conversation;}
  members(root){return(root.participantIds||[root.botId]).map(id=>this.service.state.bots.find(b=>b.id===id)).filter(Boolean);}
  async create({botIds,title='',sourceConversationId}={}){
-  const s=this.service;s._ready();if(!Array.isArray(botIds)||botIds.length<1||botIds.length>6||new Set(botIds).size!==botIds.length)throw new Error('Choose one to six different bots.');
+  const s=this.service;s._ready();if(!Array.isArray(botIds)||botIds.length<1||botIds.length>12||new Set(botIds).size!==botIds.length)throw new Error('Choose one to twelve different bots.');
   const bots=botIds.map(id=>s._bot(id));if(typeof title!=='string'||title.length>255)throw new Error('Chat name must be under 255 characters.');
   const source=sourceConversationId?s._conversation(sourceConversationId):null;
   const c=s._newConversation(botIds[0]);c.participantIds=[...botIds];c.title=title.trim()||bots.map(b=>b.name).join(', ').slice(0,255);c.kind=botIds.length>1?'group':'chat';c.generatedTitle=!title.trim();c.teamExchanges=[];
@@ -21,7 +21,7 @@ export class TeamCoordinator {
  async updateMembers({conversationId,botIds,title}={}){
   const s=this.service,root=s._conversation(conversationId);s._threadOpen(root);
   if(root.kind!=='group'||root.parentThreadId)throw new Error('Choose a group chat to edit.');
-  if(!Array.isArray(botIds)||botIds.length<1||botIds.length>6||new Set(botIds).size!==botIds.length)throw new Error('Choose one to six different bots.');
+  if(!Array.isArray(botIds)||botIds.length<1||botIds.length>12||new Set(botIds).size!==botIds.length)throw new Error('Choose one to twelve different bots.');
   botIds=[...botIds];botIds.forEach(id=>s._bot(id));
   if(title!==undefined&&(typeof title!=='string'||!title.trim()||title.length>255))throw new Error('Enter a chat name under 255 characters.');
   const nextTitle=title?.trim()||root.title;
@@ -52,9 +52,9 @@ export class TeamCoordinator {
      for(const queued of root.queue||[])if(queued.attachments)queued.attachments=queued.attachments.map(moved);
      for(const message of root.messages)if(message.attachments?.length){const old=message.attachments;message.attachments=old.map(moved);if(message.modelContent)for(let i=0;i<old.length;i++)message.modelContent=message.modelContent.replaceAll(`${old[i].name}: ${old[i].path}`,`${message.attachments[i].name}: ${message.attachments[i].path}`);}
     }
-    root.title=nextTitle;root.botId=lead;root.participantIds=[...botIds];root.claudeSession=null;root.codexSession=null;
+    root.title=nextTitle;root.botId=lead;root.participantIds=[...botIds];root.claudeSession=null;root.codexSession=null;root.geminiSession=null;
     for(const child of current.filter(c=>c.parentThreadId)){
-     child.title=nextTitle;child.claudeSession=null;child.codexSession=null;child.queue=[];
+     child.title=nextTitle;child.claudeSession=null;child.codexSession=null;child.geminiSession=null;child.queue=[];
      if(!selected.has(child.botId)||child.botId===lead)child.inactiveTeamMember=true;else delete child.inactiveTeamMember;
     }
     for(const botId of botIds.slice(1))if(!current.some(c=>c.parentThreadId&&c.botId===botId)){
@@ -112,7 +112,7 @@ export class TeamCoordinator {
   const s=this.service;signal.throwIfAborted();if(typeof message!=='string'||!message.trim()||message.length>16000)throw new Error('Give your teammate a task under 16,000 characters.');
   const peer=this.members(root).find(b=>b.id===toBotId);if(!peer)throw new Error('That bot is not a participant in this thread.');
   if(chain.includes(peer.id)||peer.id===root.botId&&from.id!==root.botId)return{status:'already_in_chain',message:`${peer.name} receives your findings automatically when you finish this reply. Return the result here; do not create a delegation cycle or send a separate notification.`};
-  if(chain.length>=6)throw new Error('This handoff chain has reached all six participants. Return your findings to the requester.');
+  if(chain.length>=12)throw new Error('This handoff chain has reached all twelve participants. Return your findings to the requester.');
   const requestUserId=s.promptMessages(root).findLast(m=>m.role==='user')?.id;
   const previous=(root.teamExchanges||[]).find(e=>e.toBotId===peer.id&&e.requestUserId===requestUserId);
   if(previous&&['complete','working','waiting_for_user'].includes(previous.status))return {status:previous.status,bot:peer.name,response:previous.response,message:'This teammate already received this turn. Use their existing findings; do not request a duplicate response.'};
@@ -121,7 +121,7 @@ export class TeamCoordinator {
   if(this.active.has(child.id)||s.tasks.has(child.id))return{status:'busy',message:`${peer.name} is already working in this thread. Continue with available findings or ask another participant.`,context:(root.teamExchanges||[]).filter(e=>e.toBotId===peer.id).slice(-2).map(e=>({status:e.status,response:e.response?.slice(0,6000)}))};
   const requester=from.id===root.botId?root:s.state.conversations.find(c=>c.parentThreadId===root.id&&c.botId===from.id),parent=s.tasks.get(requester.id),exchange={id:randomUUID(),fromBotId:from.id,fromName:from.name,toBotId:peer.id,toName:peer.name,request:message,childConversationId:child.id,status:'working',chain:[...chain,peer.id],createdAt:Date.now(),...(origin?{origin}:{}),parentReplyId:parentReplyId||parent?.assistantId,requesterConversationId:requester.id,requestUserId:requester.messages.findLast(m=>m.role==='user')?.id};
   (root.teamExchanges??=[]).push(exchange);
-  if(origin==='group-message')root.messages.push({id:randomUUID(),role:'assistant',kind:'team-reply',botId:peer.id,content:'',status:'streaming',createdAt:Date.now(),provider:s.state.settings.provider,sourceExchangeId:exchange.id,sourceConversationId:child.id});
+  if(origin==='group-message')root.messages.push({id:randomUUID(),role:'assistant',kind:'team-reply',botId:peer.id,content:'',status:'streaming',createdAt:Date.now(),provider:peer.provider||s.state.settings.provider,sourceExchangeId:exchange.id,sourceConversationId:child.id});
   this.active.set(child.id,exchange);this.chains.set(child.id,[...chain,peer.id]);await s._changed();
   let detachedForTakeover=false;
   const abort=()=>{if(root.computerPause){detachedForTakeover=true;return;}void s.stop({conversationId:child.id}).catch(()=>{});};signal.addEventListener('abort',abort,{once:true});

@@ -83,6 +83,9 @@ export async function transcribeAudio(payload, { dataDir, settings, signal, onPr
     const rawText = typeof output.text === 'string' ? output.text.trim() : '';
     if (!rawText) throw new Error('No clear speech was detected. Try recording again.');
     signal?.throwIfAborted();
+    if (settings?.voiceCleanup === false || (settings?.provider !== undefined && settings.provider !== 'claude')) {
+      return { text: rawText, rawText, cleaned: false, language: output.language || language };
+    }
     onProgress('Transcribing…');
     try {
       let cleaned = '';

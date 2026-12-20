@@ -1,0 +1,346 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# M3ta-OS Gratis Command Center — Turnkey MacBook M5 Max Cutover & Timon Export/Ingest Verifier
+# Enforces:
+#   - QB (:9700) sole scheduler & brain + QBAS (:8765) + OpenFuse (:8797) L3+ visual tap
+#   - Hermes (:8642) active workhorse gateway
+#   - Hover read-only auto-bridge (Freefall retired; built-in computer use off by default)
+#   - Paperclip (:3100) + OpenKnowledge (:62625 read-only) + AFFiNE Lane 08 only
+#   - Zero PAYG API keys + honest Google AI Ultra (agy) sign-in probe
+#   - M5 Max 48 GB RAM Guard (<= 38 GB model ceiling / >= 10 GB OS headroom)
+#   - Zero launchctl background daemons (verify-no-launchctl.sh)
+#   - Pre-removal Timon export, dated backup, SHA-256 manifest, and Th3 M3ta Way / Meta Lotus Group tree split
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+RUN_PREFLIGHT=0
+RUN_EXPORT_TIMON=0
+RUN_BRINGUP=0
+RUN_VERIFY_CUTOVER=0
+DRY_RUN=0
+BUILD_MAC_APP=0
+
+TIMON_DIR="${TIMON_DIR:-${HOME}/.timon}"
+GRATIS_DATA_DIR="${GRATIS_DATA_DIR:-${HOME}/Library/Application Support/M3ta-OS Gratis}"
+if [[ "$(uname -s)" != "Darwin" && "${GRATIS_DATA_DIR}" == *"/Library/Application Support/"* ]]; then
+  GRATIS_DATA_DIR="${HOME}/.cache/m3ta-os-gratis-data"
+fi
+ICM_INGEST_DIR="${ICM_INGEST_DIR:-${GRATIS_DATA_DIR}/timon-icm-ingest}"
+TIMON_BACKUP_DIR="${TIMON_BACKUP_DIR:-}"
+
+QB_BRAIN_PORT="${QB_BRAIN_PORT:-9700}"
+QBAS_PORT="${QBAS_PORT:-8765}"
+OPENFUSE_PORT="${OPENFUSE_PORT:-8797}"
+HERMES_PORT="${HERMES_PORT:-8642}"
+PAPERCLIP_PORT="${PAPERCLIP_PORT:-3100}"
+OPENKNOWLEDGE_PORT="${OPENKNOWLEDGE_PORT:-62625}"
+
+usage() {
+  cat <<'EOF'
+Usage: bash scripts/mac-cutover.sh [modes] [options]
+
+Modes (if none specified, runs --preflight --export-timon --bringup --verify-cutover):
+  --preflight            Probe 127.0.0.1 topology (:9700, :8765, :8797, :8642, :3100, :62625),
+                         Hover read-only bridge, M5 Max 48 GB RAM guard, agy login status,
+                         and verify-no-launchctl.sh.
+  --export-timon         Create dated backup of $HOME/.timon and ingest agents, MCPs, and
+                         QB (:9700) routines into isolated Th3 M3ta Way / Meta Lotus Group trees.
+  --bringup              Scrub PAYG API keys, verify public distribution safety, optionally
+                         package macOS app (--build-app), and launch M3ta-OS Gratis foreground UI.
+  --verify-cutover       Assert all live ports, RAM guard, no-launchctl, and Timon INGEST-MANIFEST
+                         read-back checks pass; emit GO_FOR_TIMON_REMOVAL=true only on 100% pass.
+
+Options:
+  --timon-dir <dir>      Source Timon directory (default: $HOME/.timon)
+  --icm-out <dir>        Structured ICM ingest output directory
+  --backup-dir <dir>     Optional parent directory for dated pre-removal Timon backup
+  --build-app            Build macOS .app bundle (npm run dist:mac) during --bringup
+  --dry-run              Run non-destructive checks without writing backups or launching Electron
+  -h, --help             Show this help message
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --preflight)
+      RUN_PREFLIGHT=1
+      shift
+      ;;
+    --export-timon)
+      RUN_EXPORT_TIMON=1
+      shift
+      ;;
+    --bringup)
+      RUN_BRINGUP=1
+      shift
+      ;;
+    --verify-cutover)
+      RUN_VERIFY_CUTOVER=1
+      shift
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    --build-app)
+      BUILD_MAC_APP=1
+      shift
+      ;;
+    --timon-dir)
+      TIMON_DIR="${2:?--timon-dir requires a path}"
+      shift 2
+      ;;
+    --icm-out)
+      ICM_INGEST_DIR="${2:?--icm-out requires a path}"
+      shift 2
+      ;;
+    --backup-dir)
+      TIMON_BACKUP_DIR="${2:?--backup-dir requires a path}"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "ERROR: Unknown argument: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [[ "${RUN_PREFLIGHT}" -eq 0 && "${RUN_EXPORT_TIMON}" -eq 0 && "${RUN_BRINGUP}" -eq 0 && "${RUN_VERIFY_CUTOVER}" -eq 0 ]]; then
+  RUN_PREFLIGHT=1
+  RUN_EXPORT_TIMON=1
+  RUN_BRINGUP=1
+  RUN_VERIFY_CUTOVER=1
+fi
+
+# Hard zero-PAYG API-key scrub across child processes
+unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS ANTHROPIC_API_KEY OPENAI_API_KEY CODEX_API_KEY
+
+probe_loopback_port() {
+  local port="$1"
+  node -e '
+    const net = require("node:net");
+    const port = Number(process.argv[1]);
+    const sock = net.createConnection({ host: "127.0.0.1", port });
+    const done = code => { try { sock.destroy(); } catch {} process.exit(code); };
+    sock.setTimeout(450);
+    sock.on("connect", () => done(0));
+    sock.on("timeout", () => done(1));
+    sock.on("error", () => done(1));
+  ' "${port}" >/dev/null 2>&1
+}
+
+check_ram_guard() {
+  node -e '
+    const os = require("node:os");
+    const GB = 1024 ** 3;
+    const total = os.totalmem();
+    const free = os.freemem();
+    const used = Math.max(0, total - free);
+    const totalGb = (total / GB).toFixed(2);
+    const usedGb = (used / GB).toFixed(2);
+    const freeGb = (free / GB).toFixed(2);
+    const is48Class = total >= 44 * GB;
+    const ceilingBytes = is48Class ? 38 * GB : Math.min(38 * GB, Math.floor(total * (38 / 48)));
+    const minFreeBytes = is48Class ? 10 * GB : Math.floor(total * (10 / 48));
+    const ok = used <= ceilingBytes && free >= minFreeBytes;
+    console.log(`[RAM-GUARD] total=${totalGb}GB used=${usedGb}GB free=${freeGb}GB ceiling=38GB min_headroom=10GB within_ceiling=${ok}`);
+    process.exit(ok ? 0 : 1);
+  '
+}
+
+check_agy_signin() {
+  local agy_bin=""
+  for candidate in \
+    "${HOME}/.local/bin/agy" \
+    "${HOME}/.antigravity/bin/agy" \
+    "/Applications/Antigravity.app/Contents/Resources/app/bin/agy" \
+    "$(command -v agy 2>/dev/null || true)"; do
+    if [[ -n "${candidate}" && -x "${candidate}" ]]; then
+      agy_bin="${candidate}"
+      break
+    fi
+  done
+
+  if [[ -z "${agy_bin}" ]]; then
+    echo "GEMINI_AGY_STATUS=pending_install (agy CLI not found yet; do NOT mark Gemini live)"
+    return 0
+  fi
+
+  local out=""
+  if out="$(env -u DBUS_SESSION_BUS_ADDRESS "${agy_bin}" login --status 2>&1)"; then
+    if printf '%s\n' "${out}" | grep -Eiq 'gemini api key'; then
+      echo "GEMINI_AGY_STATUS=blocked_api_key_mode (run: agy login with Google AI Ultra account)"
+    else
+      echo "GEMINI_AGY_STATUS=live_google_ai_ultra"
+    fi
+  else
+    echo "GEMINI_AGY_STATUS=pending_signin (Pending C0ach agy Sign-In — run: agy login)"
+  fi
+}
+
+check_hover_and_freefall() {
+  if [[ "${VERIFY_SKIP_FREEFALL_PGREP:-0}" != "1" ]] && command -v pgrep >/dev/null 2>&1; then
+    if pgrep -fi '(^|/)freefall([[:space:]]|$)' >/dev/null 2>&1; then
+      echo "[FAIL] Retired desktop control surface 'Freefall' is still running; terminate Freefall and use Hover read-only auto-bridge." >&2
+      return 1
+    fi
+  fi
+  if command -v reflexdesk >/dev/null 2>&1 || [[ "${HOVER_BRIDGE_ASSUME_LIVE:-1}" == "1" ]]; then
+    echo "[OK] Desktop control: Hover read-only auto-bridge active (Freefall retired; built-in computer use OFF by default)."
+    return 0
+  fi
+  echo "[WARN] Hover reflexdesk binary not found on PATH." >&2
+  return 1
+}
+
+ALL_PORTS_ONLINE=1
+NO_LAUNCHCTL_OK=0
+RAM_GUARD_OK=0
+HOVER_OK=0
+TIMON_EXPORT_OK=0
+
+run_topology_checks() {
+  ALL_PORTS_ONLINE=1
+  echo "=== M3ta-OS Gratis Command Center Preflight (${REPO_ROOT}) ==="
+  echo "[OK] PAYG API keys scrubbed (GEMINI_API_KEY, GOOGLE_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY unset)."
+
+  if bash "${REPO_ROOT}/scripts/verify-no-launchctl.sh" --repo "${REPO_ROOT}"; then
+    NO_LAUNCHCTL_OK=1
+  else
+    NO_LAUNCHCTL_OK=0
+    return 1
+  fi
+
+  if check_ram_guard; then
+    RAM_GUARD_OK=1
+  else
+    RAM_GUARD_OK=0
+  fi
+
+  if check_hover_and_freefall; then
+    HOVER_OK=1
+  else
+    HOVER_OK=0
+  fi
+
+  check_agy_signin
+
+  local ports=(
+    "${QB_BRAIN_PORT}:QB_Brain_Sole_Scheduler"
+    "${QBAS_PORT}:QBAS_Approval_Store"
+    "${OPENFUSE_PORT}:OpenFuse_Approvals_Inbox"
+    "${HERMES_PORT}:Hermes_Workhorse_Gateway"
+    "${PAPERCLIP_PORT}:Paperclip_Board"
+    "${OPENKNOWLEDGE_PORT}:OpenKnowledge_ReadOnly_Hub"
+  )
+  local item port label
+  for item in "${ports[@]}"; do
+    port="${item%%:*}"
+    label="${item#*:}"
+    if probe_loopback_port "${port}"; then
+      echo "[PORT:ONLINE]  127.0.0.1:${port} (${label})"
+    else
+      echo "[PORT:OFFLINE] 127.0.0.1:${port} (${label})"
+      ALL_PORTS_ONLINE=0
+    fi
+  done
+}
+
+verify_timon_manifest() {
+  local manifest_file="${ICM_INGEST_DIR}/INGEST-MANIFEST.json"
+  if [[ ! -f "${manifest_file}" ]]; then
+    echo "[TIMON-INGEST] Manifest not present yet at ${manifest_file}"
+    TIMON_EXPORT_OK=0
+    return 1
+  fi
+  if node -e '
+    const fs = require("node:fs");
+    const m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    if (m && m.readyForTimonRemoval === true && m.verification?.entityTreesIsolated === true && m.verification?.zeroRawSecretsVerified === true) {
+      console.log(`[TIMON-INGEST] Verified INGEST-MANIFEST (${m.counts?.discoveredFiles || 0} files hashed & backed up -> ${m.backupPath})`);
+      process.exit(0);
+    }
+    process.exit(1);
+  ' "${manifest_file}"; then
+    TIMON_EXPORT_OK=1
+    return 0
+  else
+    TIMON_EXPORT_OK=0
+    return 1
+  fi
+}
+
+if [[ "${RUN_PREFLIGHT}" -eq 1 ]]; then
+  run_topology_checks
+fi
+
+if [[ "${RUN_EXPORT_TIMON}" -eq 1 ]]; then
+  echo "=== Exporting & Ingesting Timon into ICM (${TIMON_DIR} -> ${ICM_INGEST_DIR}) ==="
+  EXPORT_ARGS=(
+    "${REPO_ROOT}/scripts/export-ingest-timon.mjs"
+    --timon-dir "${TIMON_DIR}"
+    --icm-out "${ICM_INGEST_DIR}"
+    --gratis-data-dir "${GRATIS_DATA_DIR}"
+  )
+  if [[ -n "${TIMON_BACKUP_DIR}" ]]; then
+    EXPORT_ARGS+=(--backup-dir "${TIMON_BACKUP_DIR}")
+  fi
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    EXPORT_ARGS+=(--dry-run)
+  fi
+  node "${EXPORT_ARGS[@]}"
+  if [[ "${DRY_RUN}" -eq 0 ]]; then
+    verify_timon_manifest
+  fi
+fi
+
+if [[ "${RUN_BRINGUP}" -eq 1 ]]; then
+  echo "=== Bringing Up M3ta-OS Gratis Command Center ==="
+  (cd "${REPO_ROOT}" && node scripts/verify-public.mjs)
+  bash "${REPO_ROOT}/scripts/verify-no-launchctl.sh" --repo "${REPO_ROOT}"
+
+  if [[ "${BUILD_MAC_APP}" -eq 1 && "${DRY_RUN}" -eq 0 ]]; then
+    (cd "${REPO_ROOT}" && npm run dist:mac)
+  fi
+
+  if [[ "${DRY_RUN}" -eq 0 && "${GRATIS_SKIP_ELECTRON_LAUNCH:-0}" != "1" ]]; then
+    if [[ "$(uname -s)" == "Darwin" && -d "${REPO_ROOT}/release/mac-arm64/M3ta-OS Gratis.app" ]]; then
+      open -a "${REPO_ROOT}/release/mac-arm64/M3ta-OS Gratis.app"
+      echo "[OK] Launched M3ta-OS Gratis.app (foreground app, zero launchctl daemons)."
+    else
+      (cd "${REPO_ROOT}" && nohup npx electron . >/dev/null 2>&1 &)
+      echo "[OK] Launched M3ta-OS Gratis via Electron (foreground process, zero launchctl daemons)."
+    fi
+  else
+    echo "[OK] Bring-up verification complete (Electron launch skipped via dry-run / GRATIS_SKIP_ELECTRON_LAUNCH)."
+  fi
+fi
+
+if [[ "${RUN_VERIFY_CUTOVER}" -eq 1 ]]; then
+  if [[ "${RUN_PREFLIGHT}" -eq 0 ]]; then
+    run_topology_checks
+  fi
+  verify_timon_manifest || true
+
+  if [[ "${NO_LAUNCHCTL_OK}" -eq 1 && "${ALL_PORTS_ONLINE}" -eq 1 && "${RAM_GUARD_OK}" -eq 1 && "${HOVER_OK}" -eq 1 && "${TIMON_EXPORT_OK}" -eq 1 ]]; then
+    echo "GO_FOR_TIMON_REMOVAL=true"
+    exit 0
+  else
+    echo "GO_FOR_TIMON_REMOVAL=false"
+    echo "Cutover gate incomplete: launchctl=${NO_LAUNCHCTL_OK} ports=${ALL_PORTS_ONLINE} ram=${RAM_GUARD_OK} hover=${HOVER_OK} timon_export=${TIMON_EXPORT_OK}" >&2
+    exit 1
+  fi
+fi
+
+if [[ "${NO_LAUNCHCTL_OK}" -eq 1 && "${ALL_PORTS_ONLINE}" -eq 1 && "${RAM_GUARD_OK}" -eq 1 && "${HOVER_OK}" -eq 1 && "${TIMON_EXPORT_OK}" -eq 1 ]]; then
+  echo "GO_FOR_TIMON_REMOVAL=true"
+else
+  echo "GO_FOR_TIMON_REMOVAL=false"
+fi

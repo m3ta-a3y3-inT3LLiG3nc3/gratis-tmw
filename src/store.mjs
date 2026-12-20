@@ -5,13 +5,22 @@ import {assertStorageCompatible, createCheckpoint} from './storage-safety.mjs';
 import {validateRunLimits} from './run-limits.mjs';
 
 export const DEFAULT_SETTINGS = Object.freeze({ provider: 'demo', baseUrl: 'http://127.0.0.1:11434/v1', model: '', effort: 'medium', voiceCleanup: true, voiceLanguage: 'en', displayName: '', profileAvatarDataUrl: null });
+export const defaultCapabilities = Object.freeze({ web: true, files: true, computer: false, connections: true });
+export function normalizeCapabilities(capabilities) {
+  if (!capabilities || typeof capabilities !== 'object') return { ...defaultCapabilities };
+  const next = { ...defaultCapabilities };
+  for (const key of ['web', 'files', 'computer', 'connections']) {
+    if (typeof capabilities[key] === 'boolean') next[key] = capabilities[key];
+  }
+  return next;
+}
 export function initialState() {
   const now = Date.now(), botId = randomUUID(), conversationId = randomUUID();
-  return { version: 1, bots: [{ id: botId, name: 'Gratis', instructions: 'Be helpful, clear, and concise.', userPromptTemplate: '{{message}}', promptMode: 'auto', promptGenerated: false, color: '#496e57', avatarDataUrl: null, createdAt: now }], conversations: [{ id: conversationId, botId, title: 'New conversation', draft: '', messages: [], createdAt: now, updatedAt: now }], activeBotId: botId, activeConversationId: conversationId, settings: { ...DEFAULT_SETTINGS } };
+  return { version: 1, bots: [{ id: botId, name: 'Gratis', instructions: 'Be helpful, clear, and concise.', userPromptTemplate: '{{message}}', promptMode: 'auto', promptGenerated: false, capabilities: { ...defaultCapabilities }, color: '#496e57', avatarDataUrl: null, createdAt: now }], conversations: [{ id: conversationId, botId, title: 'New conversation', draft: '', messages: [], createdAt: now, updatedAt: now }], activeBotId: botId, activeConversationId: conversationId, settings: { ...DEFAULT_SETTINGS } };
 }
 export function validState(s) {
   try{if(s?.settings?.runLimits!==undefined)validateRunLimits(s.settings.runLimits);}catch{return false;}
-  if (!s || s.version !== 1 || !Array.isArray(s.bots) || !Array.isArray(s.conversations) || !s.settings || !['demo', 'local', 'claude', 'codex'].includes(s.settings.provider) || typeof s.settings.baseUrl !== 'string' || typeof s.settings.model !== 'string') return false;
+  if (!s || s.version !== 1 || !Array.isArray(s.bots) || !Array.isArray(s.conversations) || !s.settings || !['demo', 'local', 'claude', 'codex', 'gemini'].includes(s.settings.provider) || typeof s.settings.baseUrl !== 'string' || typeof s.settings.model !== 'string') return false;
   if (s.settings.profileAvatarDataUrl !== undefined && s.settings.profileAvatarDataUrl !== null && (typeof s.settings.profileAvatarDataUrl !== 'string' || s.settings.profileAvatarDataUrl.length > 2_000_000 || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(s.settings.profileAvatarDataUrl))) return false;
   if (s.settings.displayName !== undefined && (typeof s.settings.displayName !== 'string' || s.settings.displayName.length > 80)) return false;
   if (s.settings.effort !== undefined && !['minimal','low', 'medium', 'high','xhigh','max','ultra','persistent'].includes(s.settings.effort)) return false;
@@ -21,8 +30,12 @@ export function validState(s) {
   for (const b of s.bots) {
     if (!b || typeof b.id !== 'string' || bots.has(b.id) || typeof b.name !== 'string' || typeof b.instructions !== 'string' || typeof b.color !== 'string' || !(b.avatarDataUrl === null || typeof b.avatarDataUrl === 'string') || !Number.isFinite(b.createdAt)) return false;
     bots.add(b.id);
+    if (b.provider !== undefined && !['', 'demo', 'local', 'claude', 'codex', 'gemini'].includes(b.provider)) return false;
     if (b.model !== undefined && !['','haiku','sonnet','opus'].includes(b.model)) return false;
     if(b.codexModel!==undefined&&(typeof b.codexModel!=='string'||(b.codexModel!==''&&!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/.test(b.codexModel))))return false;
+    if(b.geminiModel!==undefined&&(typeof b.geminiModel!=='string'||(b.geminiModel!==''&&!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/.test(b.geminiModel))))return false;
+    if(b.localModel!==undefined&&(typeof b.localModel!=='string'||b.localModel.length>200||/[\u0000-\u001f]/.test(b.localModel)))return false;
+    if(b.allowedMcps!==undefined&&(!Array.isArray(b.allowedMcps)||b.allowedMcps.length>32||b.allowedMcps.some(m=>typeof m!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(m))))return false;
     if (b.pinned !== undefined && typeof b.pinned !== 'boolean') return false;
     if(b.memoryProfileAccess!==undefined&&typeof b.memoryProfileAccess!=='boolean')return false;
     if (b.memory !== undefined && (typeof b.memory !== 'string' || b.memory.length>16000)) return false;
@@ -39,7 +52,7 @@ export function validState(s) {
     if(c.pendingComputerHelp!==undefined&&(!c.pendingComputerHelp||typeof c.pendingComputerHelp.assistantId!=='string'||typeof c.pendingComputerHelp.reason!=='string'||!Number.isFinite(c.pendingComputerHelp.requestedAt)))return false;
     if(c.queue!==undefined&&(!Array.isArray(c.queue)||c.queue.length>20||c.queue.some(q=>!q||typeof q.id!=='string'||typeof q.text!=='string'||q.text.length>100000)))return false;
     if(c.queuePaused!==undefined&&typeof c.queuePaused!=='boolean')return false;
-    if(c.participantIds!==undefined&&(!Array.isArray(c.participantIds)||!c.participantIds.length||c.participantIds.length>6||new Set(c.participantIds).size!==c.participantIds.length||c.participantIds.some(id=>!bots.has(id))||c.participantIds[0]!==c.botId))return false;
+    if(c.participantIds!==undefined&&(!Array.isArray(c.participantIds)||!c.participantIds.length||c.participantIds.length>12||new Set(c.participantIds).size!==c.participantIds.length||c.participantIds.some(id=>!bots.has(id))||c.participantIds[0]!==c.botId))return false;
     if(c.inactiveTeamMember!==undefined&&(typeof c.inactiveTeamMember!=='boolean'||!c.parentThreadId))return false;
     if(c.parentThreadId!==undefined&&!s.conversations.some(root=>root.id===c.parentThreadId&&(c.inactiveTeamMember===true||root.participantIds?.includes(c.botId))))return false;
     conversations.add(c.id);

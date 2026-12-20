@@ -17,7 +17,7 @@ function setHumanControl(id,human){if(humanComputers.has(id)!==human){human?huma
 const controlState=value=>({...value,control:humanComputers.has(value.conversationId)?'human':'bot',controlRevision:computerControlRevisions.get(value.conversationId)||0});
 const computerSnapshot=id=>{const snapshot=cloud.snapshot(id);return {...snapshot,state:controlState(snapshot.state)};};
 let messaging,messagingStartupError,secureStorageAccess;
-let releaseDataLock, window, service, connections, files, cloud, signIn, memory, t3Connection, t3Tasks, t3Host, schedules, closing = false, finishDraftFlush, voiceTask;
+  let releaseDataLock, window, service, connections, files, cloud, signIn, memory, t3Connection, t3Tasks, t3Host, schedules, qbasBridge, skillsBridge, mcpBroker, commandCenter, localBridge, closing = false, finishDraftFlush, voiceTask;
 app.on('activate',()=>{if(window&&!window.isDestroyed()){window.show();window.focus();}});
 app.on('second-instance', () => { if (window && !window.isDestroyed()) { window.show(); window.focus(); } });
 async function shutdown() {
@@ -32,7 +32,7 @@ async function shutdown() {
   }
   const activeVoice = voiceTask;
   activeVoice?.controller.abort(new DOMException('App closed', 'AbortError'));
-  try { await messaging?.close(); await activeVoice?.promise?.catch(() => {}); await signIn?.cancel({preserve:true}); await schedules?.close(); await t3Tasks?.close(); await t3Connection?.close(); await service?.close(); await cloud?.close(); } finally { await releaseDataLock?.(); app.exit(0); }
+  try { await localBridge?.close?.().catch(()=>{}); await messaging?.close(); await activeVoice?.promise?.catch(() => {}); await signIn?.cancel({preserve:true}); await schedules?.close(); await t3Tasks?.close(); await t3Connection?.close(); await mcpBroker?.close?.().catch(()=>{}); await service?.close(); await cloud?.close(); } finally { await releaseDataLock?.(); app.exit(0); }
 }
 const actions = ['createBot', 'deleteBot', 'selectBot', 'newConversation', 'selectConversation', 'setDraft',
   'createThread','renameThread','updateThreadMembers','pinThread','deleteThread','updateSettings', 'updateBot', 'duplicateBot', 'respondApproval', 'updateQueue', 'send', 'stop', 'retry'];
@@ -46,13 +46,16 @@ function broadcast(snapshot) {
 }
 app.whenReady().then(async () => {
   const safety=await import('./storage-safety.mjs');releaseDataLock=await safety.acquireDataLock(dataDir);await safety.prepareStorage(dataDir);
-  const { ChatService } = await import('./chat-service.mjs');
+  const [{ ChatService }, { defaultCapabilities, normalizeCapabilities }] = await Promise.all([import('./chat-service.mjs'), import('./store.mjs')]);
   const [{Connections},{WorkspaceFiles},{CloudComputer},{agentRuntime},{ComposioSignIn}] = await Promise.all([import('./connections.mjs'),import('./workspace-files.mjs'),import('./cloud-computer.mjs'),import('./agent-tools.mjs'),import('./composio-signin.mjs')]);
   const {createSecureStorageAccess}=await import('./secure-storage.mjs');secureStorageAccess=createSecureStorageAccess(safeStorage);
   connections=await new Connections({directory:dataDir,encrypt:secureStorageAccess.encrypt,decrypt:secureStorageAccess.decrypt}).init();
   signIn=new ComposioSignIn({directory:dataDir,binary:app.isPackaged?path.join(process.resourcesPath,'composio-cli','composio'):path.join(__dirname,'../assets/composio-cli/composio'),connections,openExternal:url=>shell.openExternal(url),onState:state=>{if(window&&!window.isDestroyed())window.webContents.send('orbit:signin-state',state);}});
   connections.onChange=()=>{if(window&&!window.isDestroyed())window.webContents.send('orbit:connections-changed');};
-  const [{T3Connection},{T3Tasks},{T3LocalHost}]=await Promise.all([import('./t3-connection.mjs'),import('./t3-tasks.mjs'),import('./t3-local.mjs')]);
+  const [{T3Connection},{T3Tasks},{T3LocalHost},{QbasBridge},{SkillsBridge},{McpBroker}]=await Promise.all([import('./t3-connection.mjs'),import('./t3-tasks.mjs'),import('./t3-local.mjs'),import('./qbas-bridge.mjs'),import('./skills-bridge.mjs'),import('./mcp-broker.mjs')]);
+  qbasBridge=new QbasBridge({directory:dataDir});
+  skillsBridge=new SkillsBridge({directory:dataDir});
+  mcpBroker=await new McpBroker({directory:dataDir,encrypt:connections.encrypt,decrypt:connections.decrypt}).init();
   const t3Changed=()=>{if(window&&!window.isDestroyed())window.webContents.send('orbit:t3-changed');};
   t3Connection=await new T3Connection({directory:dataDir,encrypt:connections.encrypt,decrypt:connections.decrypt,openExternal:url=>shell.openExternal(url),onState:t3Changed}).init();
   t3Host=new T3LocalHost({home:dataOverride?path.join(dataDir,'t3-host'):path.join(app.getPath('appData'),edition.dataFolder,'t3'),installer:path.join(__dirname,'assets/t3-install.sh'),onProgress:message=>t3Connection.update('installing',message)});
@@ -83,14 +86,44 @@ app.whenReady().then(async () => {
         ...retained.map(async seat=>{if(connections.status().cloud&&(humanComputers.has(seat.conversationId)||cloud.serverOwners.get(seat.conversationId))){await cloud.whenIdle(seat.conversationId);await cloud.control(seat.botId,seat.conversationId,false);}setHumanControl(seat.conversationId,false);if(window&&!window.isDestroyed())window.webContents.send('orbit:computer-state',computerSnapshot(seat.conversationId).state);}),
       ]);
       if(results.some(r=>r.status==='rejected'))throw new Error('Could not finish stopping a group computer. Your member changes have not been saved. Try again.');
-    },runtimeFactory:args=>agentRuntime({...args,files,cloud,connections,canUseComputer:()=>!humanComputers.has(args.conversationId),t3:service._conversation(args.conversationId).messaging&&!service._conversation(args.conversationId).messaging.allowTools?undefined:t3Agent(args),schedules:service._conversation(args.conversationId).messaging&&!service._conversation(args.conversationId).messaging.allowTools?undefined:scheduleAgent(args)}) });
+    },runtimeFactory:args=>{const toolsAllowed=!service._conversation(args.conversationId).messaging||service._conversation(args.conversationId).messaging.allowTools;return agentRuntime({...args,files,cloud,connections,canUseComputer:()=>!humanComputers.has(args.conversationId),t3:toolsAllowed?t3Agent(args):undefined,schedules:toolsAllowed?scheduleAgent(args):undefined,skillsBridge:toolsAllowed?skillsBridge:undefined,mcpBroker:toolsAllowed?mcpBroker:undefined,qbas:toolsAllowed?qbasBridge:undefined,commandCenter});} });
   await service.init();
   await (await import('./edition-setup.mjs')).applyEdition(service,edition);
   const {Schedules}=await import('./schedules.mjs');
   schedules=await new Schedules({directory:dataDir,encrypt:connections.encrypt,decrypt:connections.decrypt,service,onChange:()=>{if(window&&!window.isDestroyed())window.webContents.send('orbit:schedules-changed');}}).init();
   schedules.start();
   t3Tasks.start();
+  const getGeminiStatusFn=async()=>(await import('./gemini-client.mjs')).getGeminiStatus();
+  const getClaudeStatusFn=async()=>(await import('./claude-backend.mjs')).getClaudeStatus();
+  const getCodexStatusFn=async()=>(await import('./codex-client.mjs')).getCodexStatus();
+  const ensureCommandCenter=async()=>{
+    if(commandCenter)return commandCenter;
+    const {CommandCenterService}=await import('./command-center-service.mjs');
+    commandCenter=await new CommandCenterService({directory:dataDir,service,qbas:qbasBridge,mcpBroker,schedules,getGeminiStatus:getGeminiStatusFn,getClaudeStatus:getClaudeStatusFn,getCodexStatus:getCodexStatusFn}).init();
+    return commandCenter;
+  };
+  await ensureCommandCenter();
   try{const {MessagingRouter}=await import('./messaging-router.mjs');messaging=await new MessagingRouter({directory:dataDir,encrypt:connections.encrypt,decrypt:connections.decrypt,service,onChange:()=>{if(window&&!window.isDestroyed())window.webContents.send('orbit:slack-changed');}}).init();}catch{messagingStartupError='Saved Slack settings could not be opened. Existing data was preserved.';}
+  if(process.env.GRATIS_LOCAL_BRIDGE==='1'){
+    const {startLocalBridge}=await import('./local-bridge.mjs');
+    const bridgePort=Number(process.env.GRATIS_LOCAL_BRIDGE_PORT)||9783;
+    localBridge=await startLocalBridge({
+      directory:dataDir,
+      host:'127.0.0.1',
+      port:bridgePort,
+      getHealth:async()=>{
+        const snap=service.snapshot(),audit=await qbasBridge.verifyAudit();
+        return{ok:true,edition:edition.id,name:edition.name,version:app.getVersion(),bots:snap.bots.length,rooms:snap.conversations.filter(c=>c.kind==='group'&&!c.parentThreadId).length,activeTasks:service.tasks.size,qbasAuditValid:audit.valid};
+      },
+      onDispatch:async({botName,conversationId,prompt,source})=>{
+        const snap=service.snapshot();let targetId=conversationId;
+        if(!targetId&&botName){const bot=snap.bots.find(b=>b.name.toLowerCase()===botName.toLowerCase());if(!bot)throw Object.assign(new Error(`Bot "${botName}" not found.`),{statusCode:404});targetId=snap.conversations.filter(c=>c.botId===bot.id&&!c.parentThreadId&&c.kind!=='group').sort((a,b)=>b.updatedAt-a.updatedAt)[0]?.id;}
+        if(!targetId)throw Object.assign(new Error('Target conversation not found.'),{statusCode:404});
+        await service.send({conversationId:targetId,text:`[${source}] ${prompt}`});
+        return{accepted:true,conversationId:targetId,source};
+      },
+    });
+  }
   for(const c of service.snapshot().conversations)if(c.computerPause)setHumanControl(c.id,true);
   if (app.isPackaged && !dataOverride) {
     const primary = service.snapshot().bots[0];
@@ -99,7 +132,7 @@ app.whenReady().then(async () => {
   }
   if(secureStorageAccess.locked)throw new Error('Secure storage is locked.');
   window = new BrowserWindow({ width: 1496, height: 938, minWidth: 512, minHeight: 520, show: false,
-    title: edition.name, backgroundColor: '#121212', titleBarStyle: 'hiddenInset', trafficLightPosition: { x:16,y:15 },
+    title: edition.name, backgroundColor: edition.id === 'm3ta-os' ? '#001635' : '#121212', titleBarStyle: 'hiddenInset', trafficLightPosition: { x:16,y:15 },
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: true } });
   let workspaceFullscreen=false,priorFullscreen=false,priorSimpleFullscreen=false;
@@ -171,7 +204,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('orbit:connection-catalog', async (e,search) => {authorized(e);return connections.catalog(search);});
   ipcMain.handle('orbit:connect-app', async (e,slug) => {authorized(e);const url=await connections.connect(slug);await shell.openExternal(url);return true;});
   const t3Scope=value=>{const c=service._conversation(value?.conversationId);service._threadOpen(c);return c;};
-  for(const [name,operation]of Object.entries({view:v=>schedules.snapshot(v.conversationId),create:v=>schedules.create(v),update:v=>schedules.update(v),remove:v=>schedules.remove(v),run:v=>schedules.runNow(v)}))ipcMain.handle('orbit:schedules-'+name,async(e,value)=>{authorized(e);service._conversation(value?.conversationId);return operation(value);});
+  for(const [name,operation]of Object.entries({view:v=>schedules.snapshot(v.conversationId),create:async v=>{await (await ensureCommandCenter()).submitScheduleViaQb(v);const created=await schedules.create(v);void emitCommandCenterChanged();return created;},update:v=>schedules.update(v),remove:v=>schedules.remove(v),run:v=>schedules.runNow(v)}))ipcMain.handle('orbit:schedules-'+name,async(e,value)=>{authorized(e);service._conversation(value?.conversationId);return operation(value);});
   ipcMain.handle('orbit:t3-view',(e,value)=>{authorized(e);const c=t3Scope(value);return{connection:t3Connection.snapshot(),binding:t3Connection.data.bindings?.[c.botId]||null,jobs:t3Tasks.snapshot(c.id)};});
   ipcMain.handle('orbit:t3-connect',async(e,value)=>{authorized(e);return t3Connection.connect({endpoint:value?.endpoint});});
   ipcMain.handle('orbit:t3-local',async e=>{authorized(e);throw new Error('Connect a T3 environment using its address. This edition does not install or replace a system T3 service.');});
@@ -185,7 +218,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('orbit:cloud-health', async e => {authorized(e);return cloud.health();});
   ipcMain.handle('orbit:computer-frame', async (e,{conversationId}) => {authorized(e);return cloud.frames.get(conversationId)||null;});
   ipcMain.handle('orbit:computer-state', (e,{conversationId}) => {authorized(e);service._threadOpen(service._conversation(conversationId));return computerSnapshot(conversationId);});
-  ipcMain.handle('orbit:computer-start', async(e,{conversationId,restart=false})=>{authorized(e);const c=service._conversation(conversationId);service._threadOpen(c);const bot=service._bot(c.botId);if(bot.capabilities?.computer===false)throw new Error('Enable Computer in this bot’s settings first.');if(restart&&service.tasks.has(c.id))throw new Error('Stop the bot before restarting its computer.');await cloud.start({botId:bot.id,conversationId:c.id,restart});if(cloud.serverOwners.get(c.id))setHumanControl(c.id,true);return computerSnapshot(c.id);});
+  ipcMain.handle('orbit:computer-start', async(e,{conversationId,restart=false})=>{authorized(e);const c=service._conversation(conversationId);service._threadOpen(c);const bot=service._bot(c.botId);if(!normalizeCapabilities(bot.capabilities).computer)throw new Error('Enable Computer in this bot’s settings first.');if(restart&&service.tasks.has(c.id))throw new Error('Stop the bot before restarting its computer.');await cloud.start({botId:bot.id,conversationId:c.id,restart});if(cloud.serverOwners.get(c.id))setHumanControl(c.id,true);return computerSnapshot(c.id);});
   ipcMain.handle('orbit:computer-action', async (e,{conversationId,name,args}) => {authorized(e);const conversation=service._conversation(conversationId);service._threadOpen(conversation);if(service.tasks.has(conversationId)&&!humanComputers.has(conversationId))throw new Error('Use Take control to pause the bot before using its computer.');const revision=computerControlRevisions.get(conversationId);const live=humanComputers.has(conversationId)?cloud.manualInput({conversationId,name,args,canUse:()=>humanComputers.has(conversationId)&&computerControlRevisions.get(conversationId)===revision}):null;if(live){const result=await live;if(result.clipboardText!==undefined){clipboard.writeText(result.clipboardText);return{live:true};}return result;}if(['pointer_event','wheel_input','copy_selection'].includes(name))throw new Error('Live controls are reconnecting. Wait a moment and try again.');if(name==='move_pointer')return {live:false};return cloud.execute({botId:conversation.botId,conversationId,name,args,humanControl:true});});
   ipcMain.handle('orbit:computer-watch',(e,{conversationId,visible})=>{authorized(e);const c=service._conversation(conversationId);if(visible)service._threadOpen(c);cloud.watch(c.botId,conversationId,!!visible);return true;});
   ipcMain.handle('orbit:computer-control', async(e,{conversationId,human})=>{
@@ -211,11 +244,42 @@ app.whenReady().then(async () => {
   ipcMain.handle('orbit:export-file', async(e,{botId,path:relative})=>{authorized(e);service._bot(botId);const source=await files.target(botId,relative);const result=await dialog.showSaveDialog(window,{defaultPath:path.basename(source)});if(!result.canceled&&result.filePath)await fs.copyFile(source,result.filePath);});
   ipcMain.handle('orbit:codex-status', async e=>{authorized(e);return (await import('./codex-client.mjs')).getCodexStatus();});
   ipcMain.handle('orbit:codex-models', async e=>{authorized(e);return (await import('./codex-client.mjs')).getCodexModels();});
+  ipcMain.handle('orbit:gemini-status', async e=>{authorized(e);return (await import('./gemini-client.mjs')).getGeminiStatus();});
+  ipcMain.handle('orbit:gemini-models', async e=>{authorized(e);return (await import('./gemini-client.mjs')).getGeminiModels();});
   ipcMain.handle('orbit:claude-status', async e => { authorized(e); const { getClaudeStatus } = await import('./claude-backend.mjs'); return getClaudeStatus(); });
   ipcMain.handle('orbit:microphone-permission', async e => {
     authorized(e);
     return process.platform !== 'darwin' || systemPreferences.getMediaAccessStatus('microphone') === 'granted' || await systemPreferences.askForMediaAccess('microphone');
   });
+  ipcMain.handle('orbit:qbas-verify-audit', async e => { authorized(e); return qbasBridge.verifyAudit(); });
+  ipcMain.handle('orbit:qbas-requests', async (e, value) => { authorized(e); return qbasBridge.listRequests(value || {}); });
+  let ccEmitSeq = 0;
+  const emitCommandCenterChanged = async () => {
+    if (!window || window.isDestroyed()) return;
+    const seq = ++ccEmitSeq;
+    try {
+      const snap = await (await ensureCommandCenter()).snapshot({ probeEndpoints: false });
+      if (seq === ccEmitSeq && window && !window.isDestroyed()) {
+        window.webContents.send('orbit:cc-changed', snap);
+        window.webContents.send('orbit:command-center-changed', snap);
+      }
+    } catch {}
+  };
+  for (const ch of ['orbit:cc-snapshot', 'orbit:command-center-snapshot']) {
+    ipcMain.handle(ch, async (e, options) => { authorized(e); ++ccEmitSeq; return (await ensureCommandCenter()).snapshot(options || {}); });
+  }
+  for (const ch of ['orbit:cc-visual-tap', 'orbit:command-center-approve']) {
+    ipcMain.handle(ch, async (e, value) => { authorized(e); const res = await (await ensureCommandCenter()).visualTapApprove(value || {}); void emitCommandCenterChanged(); return res; });
+  }
+  for (const ch of ['orbit:cc-deny', 'orbit:command-center-deny']) {
+    ipcMain.handle(ch, async (e, value) => { authorized(e); const res = await (await ensureCommandCenter()).denyApproval(value || {}); void emitCommandCenterChanged(); return res; });
+  }
+  for (const ch of ['orbit:cc-select-context', 'orbit:command-center-context']) {
+    ipcMain.handle(ch, async (e, value) => { authorized(e); const res = await (await ensureCommandCenter()).selectContext(value || {}); void emitCommandCenterChanged(); return res; });
+  }
+  for (const ch of ['orbit:cc-schedule', 'orbit:command-center-schedule']) {
+    ipcMain.handle(ch, async (e, value) => { authorized(e); const res = await (await ensureCommandCenter()).submitScheduleViaQb(value || {}); void emitCommandCenterChanged(); return res; });
+  }
   ipcMain.handle('orbit:transcribe-audio', async (e, value) => {
     authorized(e);
     if (!value || !/^[a-f0-9-]{36}$/i.test(value.requestId || '')) throw new Error('Invalid recording request.');
@@ -223,7 +287,8 @@ app.whenReady().then(async () => {
     const { transcribeAudio } = await import('./voice.mjs');
     const job = { id: value.requestId, controller: new AbortController(), promise: null };
     voiceTask = job;
-    job.promise = transcribeAudio(value, { dataDir, settings: service.snapshot().settings, signal: job.controller.signal, onProgress: message => {
+    const snap = service.snapshot(), activeBot = snap.bots.find(b => b.id === snap.activeBotId);
+    job.promise = transcribeAudio(value, { dataDir, settings: { ...snap.settings, provider: activeBot?.provider || snap.settings.provider }, signal: job.controller.signal, onProgress: message => {
       if (window && !window.isDestroyed()) window.webContents.send('orbit:voice-progress', { requestId: job.id, message });
     } });
     try { return await job.promise; } finally { if (voiceTask === job) voiceTask = null; }
@@ -231,10 +296,15 @@ app.whenReady().then(async () => {
   ipcMain.handle('orbit:cancel-transcription', e => { authorized(e); voiceTask?.controller.abort(new DOMException('Cancelled', 'AbortError')); });
   ipcMain.handle('orbit:ready-to-close', e => { authorized(e); finishDraftFlush?.(); });
   for (const action of actions) ipcMain.handle('orbit:' + action, async (e, value) => {
-    authorized(e);const before=['deleteBot','deleteThread'].includes(action)?service.snapshot().conversations:[];const result=await service[action](value);
+    authorized(e);
+    if (action === 'createBot' && value && typeof value === 'object' && value.capabilities === undefined) {
+      value = { ...value, capabilities: { ...defaultCapabilities } };
+    }
+    const before=['deleteBot','deleteThread'].includes(action)?service.snapshot().conversations:[];const result=await service[action](value);
     const retained=new Set(result.conversations.map(c=>c.id)),removed=before.filter(c=>!retained.has(c.id));
     if(removed.length)void Promise.allSettled(removed.map(c=>{setHumanControl(c.id,false);computerControlRevisions.delete(c.id);return cloud.dispose(c.botId,c.id);}));
-    if(['createBot','duplicateBot'].includes(action)&&connections.status().cloud){const bot=result.bots.find(b=>b.id===result.activeBotId);if(bot?.capabilities?.computer!==false)void cloud.start({botId:bot.id,conversationId:result.activeConversationId}).catch(()=>{});}
+    if(['createBot','duplicateBot'].includes(action)&&connections.status().cloud){const bot=result.bots.find(b=>b.id===result.activeBotId);if(normalizeCapabilities(bot?.capabilities).computer)void cloud.start({botId:bot.id,conversationId:result.activeConversationId}).catch(()=>{});}
+    if(['createBot','deleteBot','updateBot','respondApproval','updateSettings'].includes(action))void emitCommandCenterChanged();
     return result;
   });
   ipcMain.handle('orbit:pick-image', async (e, options) => {

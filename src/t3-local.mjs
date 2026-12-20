@@ -22,14 +22,6 @@ export class T3LocalHost {
   const token=stdout.trim();if(!token||/\s/.test(token))throw new Error('T3 did not return a usable local connection credential.');return token;
  }
  async install(){
-  const running=await this.running();if(running)return running;
-  const binary=join(this.home,'bin/t3'),env={...process.env,T3CODE_HOME:this.home,T3CODE_VERSION:'0.1.7',T3CODE_INSTALL_BIN_DIR:join(this.home,'bin')};
-  try{await access(binary);}catch{
-   this.onProgress('Downloading and verifying T3…');await mkdir(this.home,{recursive:true,mode:0o700});const script=join(this.home,'install-t3.sh');await writeFile(script,await readFile(this.installer),{mode:0o700});
-   try{await this.execute('/bin/sh',[script],{env,timeout:300000,maxBuffer:1000000});}finally{await rm(script,{force:true});}
-  }
-  this.onProgress('Starting the T3 background service…');await this.execute(binary,['service','install','--base-dir',this.home],{env,timeout:120000,maxBuffer:1000000});
-  for(let i=0;i<60;i++){const result=await this.running();if(result)return result;await new Promise(resolve=>setTimeout(resolve,500));}
-  throw new Error('T3 was installed but its service did not become ready. Open T3 to check its status.');
+  throw new Error('Background OS service installation (launchctl) is disabled by M3ta-OS policy.');
  }
 }

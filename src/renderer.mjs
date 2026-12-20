@@ -15,19 +15,30 @@ import { createBotTile } from './bot-tile.mjs';
 import { setupVoiceInput } from './voice-ui.mjs';
 import { setupCreateBot } from './create-bot-ui.mjs';
 import { setupSelects } from './select-ui.mjs';
+import { setupCommandCenter } from './command-center-ui.mjs';
 const $ = id => document.getElementById(id);
 const api = window.orbit;
 const selects = setupSelects();
 
 document.querySelector('#attach-menu [data-icon]').dataset.icon='plus-filled';
 document.querySelectorAll('[data-icon]').forEach(node => { renderIcon(node,node.dataset.icon); });
-let voiceInput, workspaceUI,threadUI;
+let voiceInput, workspaceUI, threadUI, commandCenterUI;
 let state, editingBot = null, draftTimer, dirtyDraft = null, previousConversation = null;
 let homeVisible = true, submitting = null;
 let dateView = null;
 const sidebarViews = new Map();
 const messageViews=new Map();
-let claudeConnection = null, codexConnection=null, codexModels=[],codexLoading=null;
+const DEFAULT_UI_GEMINI_MODELS=[
+  {id:'gemini-4-neon',name:'Gemini 4 Neon · flagship reasoning',isDefault:true,defaultEffort:'high',efforts:['low','medium','high','xhigh']},
+  {id:'gemini-4-carbon',name:'Gemini 4 Carbon · deep architecture',isDefault:false,defaultEffort:'high',efforts:['low','medium','high']},
+  {id:'gemini-helium',name:'Gemini Helium · fast coding & reasoning',isDefault:false,defaultEffort:'high',efforts:['low','medium','high','xhigh']},
+  {id:'gemini-4-hydrogen',name:'Gemini 4 Hydrogen · fast everyday',isDefault:false,defaultEffort:'medium',efforts:['low','medium','high','xhigh']},
+  {id:'gemini-pro-orchestrator-neon',name:'Orchestrator (Neon)',isDefault:false,defaultEffort:'high',efforts:['high']},
+  {id:'gemini-pro-orchestrator',name:'Orchestrator (Carbon)',isDefault:false,defaultEffort:'high',efforts:['high']},
+  {id:'gemini-3.8-flash',name:'Gemini 3.8 Flash',isDefault:false,defaultEffort:'medium',efforts:['medium','high']},
+  {id:'gemini-3.1-pro',name:'Gemini 3.1 Pro',isDefault:false,defaultEffort:'high',efforts:['high']},
+];
+let claudeConnection = null, codexConnection=null, codexModels=[],codexLoading=null, geminiConnection=null, geminiModels=[...DEFAULT_UI_GEMINI_MODELS], geminiLoading=null;
 let pendingProfileAvatar = null, profilePhotoSequence = 0, avatarTarget = null;
 let avatarSource = null, avatarImage = null, avatarCrop = null, imageSequence = 0, pointer = null;
 const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
@@ -46,10 +57,11 @@ function makeAvatar(bot,user=false,location='sidebar') {
 function isStreaming() { return currentConversation()?.messages.some(m => m.status === 'streaming'); }
 function renderBotTile(b,surface='tile') {
   const messages=state.conversations.filter(c=>c.botId===b.id).flatMap(c=>c.messages),busy=messages.some(m=>m.status==='streaming');
-  const isClaude=state.settings.provider==='claude',isCodex=state.settings.provider==='codex';
-  const unconfigured=(state.settings.provider==='local'&&!state.settings.model)||(isClaude&&!claudeConnection?.signedIn)||(isCodex&&!codexConnection?.signedIn);
+  const botProvider=b.provider||state.settings.provider;
+  const isClaude=botProvider==='claude',isCodex=botProvider==='codex',isGemini=botProvider==='gemini';
+  const unconfigured=(botProvider==='local'&&!(b.localModel||state.settings.model))||(isClaude&&!claudeConnection?.signedIn)||(isCodex&&!codexConnection?.signedIn)||(isGemini&&!geminiConnection?.signedIn);
   const status=busy?'busy':unconfigured?'unconfigured':'ready';
-  const statusLabel=busy?'Responding':isClaude?(claudeConnection?.signedIn?'Claude ready':'Check Claude sign-in in Settings'):isCodex?(codexConnection?.signedIn?'Codex ready':'Check Codex sign-in in Settings'):unconfigured?'Choose a local model in Settings':state.settings.provider==='demo'?'Local demo ready':'Local AI configured';
+  const statusLabel=busy?'Responding':isClaude?(claudeConnection?.signedIn?'Claude ready':'Check Claude sign-in in Settings'):isCodex?(codexConnection?.signedIn?'Codex ready':'Check Codex sign-in in Settings'):isGemini?(geminiConnection?.signedIn?'Google AI Ultra ready':'Pending C0ach agy Sign-In'):unconfigured?'Choose a local model in Settings':botProvider==='demo'?'Local demo ready':'Local AI configured';
   return createBotTile(b,{primary:b.id===state.bots[0].id,status,statusLabel,surface,onSelect:selected=>navigate(()=>api.selectBot({id:selected.id})),onContextMenu:selected=>openBotMenu(selected.id)});
 }
 function refreshComposer() {
@@ -100,11 +112,13 @@ function render(next) {
   $('conversations').replaceChildren(...state.conversations.filter(c => c.botId === bot.id&&!c.parentThreadId&&c.kind!=='group').sort((a,b) => b.createdAt-a.createdAt).map(c => {
     const option = el('option', null, c.title); option.value = c.id; option.selected = c.id === conversation.id; return option;
   }));
-  const local = state.settings.provider === 'local', claude = state.settings.provider === 'claude',codex=state.settings.provider==='codex';
-  $('backend-label').textContent = claude ? `Claude · ${state.settings.model}` : codex?`Codex · ${state.settings.model}`:local ? `Local AI server · ${state.settings.model}` : 'Local demo · scripted responses, no AI model';
-  $('footer-note').textContent = claude ? 'Claude uses your signed-in plan limits. Check important information.' : codex?'Codex uses your ChatGPT plan limits. Check important information.':local ? 'Responses come from your local AI server. Check important information.' : 'Demo mode illustrates the chat workflow. It does not use Grok or generate AI answers.';
-  $('settings-button').title = `Settings · ${claude ? 'Claude' : codex?'Codex':local ? 'local AI server' : 'local demo'}`;
-  $('chat-model').hidden = !claude&&!codex;
+  const activeProvider = bot.provider || state.settings.provider;
+  const activeModel = bot.provider ? (activeProvider === 'codex' ? bot.codexModel || 'gpt-5.4' : activeProvider === 'gemini' ? bot.geminiModel || 'gemini-4-neon' : activeProvider === 'local' ? bot.localModel || state.settings.model || 'qwen4-abliterated' : activeProvider === 'claude' ? bot.model || 'sonnet' : '') : state.settings.model;
+  const local = activeProvider === 'local', claude = activeProvider === 'claude', codex = activeProvider === 'codex', gemini = activeProvider === 'gemini';
+  $('backend-label').textContent = claude ? `Claude · ${activeModel}` : codex?`Codex · ${activeModel}`:gemini?`Gemini · ${activeModel}`:local ? `Local AI server · ${activeModel}` : 'Local demo · scripted responses, no AI model';
+  $('footer-note').textContent = claude ? 'Claude uses your signed-in plan limits. Check important information.' : codex?'Codex uses your ChatGPT plan limits. Check important information.':gemini?'Gemini uses your Antigravity / Google AI Ultra plan quota (no API-key spend). Check important information.':local ? 'Responses come from your local AI server. Check important information.' : 'Demo mode illustrates the chat workflow. It does not use Grok or generate AI answers.';
+  $('settings-button').title = `Settings · ${claude ? 'Claude' : codex?'Codex':gemini?'Gemini':local ? 'local AI server' : 'local demo'}`;
+  $('chat-model').hidden = !claude&&!codex&&!gemini;
   syncChatModels(bot);
   selects.sync();
   if(!threadUI?.composing){
@@ -123,7 +137,7 @@ function render(next) {
   $('attachment-chips').replaceChildren(...(conversation.draftAttachments||[]).map(file=>{const chip=el('span','attachment-chip',file.name),remove=el('button',null,'×');remove.type='button';remove.setAttribute('aria-label',`Remove ${file.name}`);remove.onclick=()=>run(()=>api.removeAttachment({conversationId:conversation.id,path:file.path}));chip.append(remove);return chip;}));
   $('attachment-chips').hidden=!(conversation.draftAttachments||[]).length;
   renderAttention(conversation);
-  renderMessages(bot, conversation); refreshComposer(); workspaceUI?.sync();threadUI?.sync();
+  renderMessages(bot, conversation); refreshComposer(); workspaceUI?.sync(); threadUI?.sync(); commandCenterUI?.sync();
   updateView();
 }
 function updateView() {
@@ -180,8 +194,8 @@ function renderMessages(bot, conversation) {
       }
     }
     if(m.attachments?.length){const attachments=el('div','attachment-chips');for(const f of m.attachments)attachments.append(el('span','attachment-chip',f.name));content.prepend(attachments);}
-    if(m.activities?.some(a=>a.status==='approval'||a.status==='error')){const list=el('div','activity-list');for(const activity of m.activities.filter(a=>a.status==='approval'||a.status==='error')){const row=el('details','tool-activity');row.dataset.status=activity.status;row.dataset.activityId=activity.id;if(expanded.has(activity.id))row.open=true;const label=(activity.name||'Tool').replace(/^mcp__(?:gratis|composio)__/, '').replaceAll('_',' ');row.append(el('summary',null,`${label} · ${activity.status==='approval'?'Needs your approval':activity.status}`));if(activity.input)row.append(el('pre',null,JSON.stringify(activity.input,null,2)));if(activity.detail)row.append(el('p',null,activity.detail));if(activity.status==='approval'){row.open=true;const actions=el('div','approval-actions');for(const [text,allow] of [['Allow',true],['Deny',false]]){const button=el('button',allow?'primary':'quiet-button',text);button.onclick=()=>run(()=>api.respondApproval({id:activity.id,allow}));actions.append(button);}row.append(actions);}list.append(row);}content.append(list);}
-    if (m.role === 'assistant' && m.status === 'complete' && ['claude','codex'].includes(m.provider) && m.usage) content.append(el('div', 'message-usage', `${m.provider==='codex'?'Codex':'Claude'} · ${m.usage.model} · ${m.usage.outputTokens.toLocaleString()} output tokens`));
+    if(m.activities?.some(a=>a.status==='approval'||a.status==='error')){const list=el('div','activity-list');for(const activity of m.activities.filter(a=>a.status==='approval'||a.status==='error')){const row=el('details','tool-activity');row.dataset.status=activity.status;row.dataset.activityId=activity.id;if(expanded.has(activity.id))row.open=true;const label=(activity.name||'Tool').replace(/^mcp__(?:gratis|composio)__/, '').replaceAll('_',' ');const summary=el('summary',null,`${label} · ${activity.status==='approval'?'Needs your approval':activity.status}`);const riskLevel=activity.input?.riskLevel;if(riskLevel)summary.append(el('span','cc-inline-risk',String(riskLevel)));row.append(summary);if(activity.input)row.append(el('pre',null,JSON.stringify(activity.input,null,2)));if(activity.detail)row.append(el('p',null,activity.detail));if(activity.status==='approval'){row.open=true;const isL3Plus=Boolean(activity.input?.visualTapRequired||['L3','L4'].includes(riskLevel)||String(activity.name||'').startsWith('QBAS'));const holds=Array.isArray(activity.input?.holds)?activity.input.holds:[];let overrideBox=null,reasonField=null;if(holds.length){const holdRow=el('div','cc-override-controls');const checkWrap=el('label','cc-override-check');overrideBox=el('input');overrideBox.type='checkbox';checkWrap.append(overrideBox,el('span',null,`Override hold (${holds.join(', ')})`));reasonField=el('input');reasonField.type='text';reasonField.placeholder='Reason required to override hold…';holdRow.append(checkWrap,reasonField);row.append(holdRow);}const actions=el('div','approval-actions');const allowLabel=isL3Plus?'L3+ Visual Tap':'Allow';for(const [text,allow] of [[allowLabel,true],['Deny',false]]){const button=el('button',allow?(isL3Plus?'cc-visual-tap-btn':'primary'):'quiet-button',text);button.type='button';button.onclick=()=>run(()=>api.respondApproval(overrideBox||reasonField?{id:activity.id,allow,overrideHolds:!!overrideBox?.checked,reason:reasonField?.value.trim()||''}:{id:activity.id,allow}));actions.append(button);}row.append(actions);}list.append(row);}content.append(list);}
+    if (m.role === 'assistant' && m.status === 'complete' && ['claude','codex','gemini'].includes(m.provider) && m.usage) content.append(el('div', 'message-usage', `${m.provider==='codex'?'Codex':m.provider==='gemini'?'Gemini':'Claude'} · ${m.usage.model} · ${m.usage.outputTokens.toLocaleString()} output tokens`));
     if(m.status==='streaming'){const working=el('div','bot-working');working.setAttribute('role','status');working.setAttribute('aria-label',`${speaker.name} is working`);working.append(makeAvatar(speaker,false,`working-${m.id}`));const label=el('span','sr-only',m.phase==='setup'?'Creating your bot instructions':'Working');working.append(label);content.append(working);}
     if (m.status !== 'complete'&&m.status!=='streaming') {
       const status = el('div', 'message-state' + (m.status === 'error' ? ' error' : ''), m.status === 'streaming' ? (m.phase==='setup'?'Creating system prompt from your first message…':'Responding…') : m.error || 'Stopped');
@@ -218,7 +232,7 @@ async function flushDraft() {
   clearTimeout(draftTimer); const pending = dirtyDraft; if (!pending) return;
   dirtyDraft = null; await run(() => api.setDraft(pending));
 }
-async function navigate(fn) { if(workspaceUI&&await workspaceUI.beforeNavigate()===false)return;threadUI?.cancel();voiceInput?.cancel(); selects.close(); await flushDraft(); const result = await run(fn); if (!result) return; homeVisible = false; updateView(); $('messages').scrollTop = $('messages').scrollHeight; $('prompt').focus(); }
+async function navigate(fn) { if(workspaceUI&&await workspaceUI.beforeNavigate()===false)return;commandCenterUI?.close();threadUI?.cancel();voiceInput?.cancel(); selects.close(); await flushDraft(); const result = await run(fn); if (!result) return; homeVisible = false; updateView(); $('messages').scrollTop = $('messages').scrollHeight; $('prompt').focus(); }
 $('prompt').addEventListener('input', draftChanged);
 $('prompt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('composer').requestSubmit(); } });
 async function submitMessage(value=$('prompt').value) {
@@ -239,7 +253,7 @@ $('composer').onsubmit=e=>{e.preventDefault();return submitMessage();};
 $('stop').onclick=()=>{if(submitting)submitting.cancelled=true;refreshComposer();return run(()=>api.stop({conversationId:submitting?.conversationId||state.activeConversationId}));};
 $('conversations').onchange = e => navigate(() => api.selectConversation({ id: e.target.value }));
 $('new-chat').onclick = async () => { await navigate(() => api.newConversation({ botId: state.activeBotId })); $('bot-dialog').close(); };
-$('show-bots').onclick = async () => {threadUI?.cancel(); await flushDraft(); voiceInput?.cancel(); selects.close(); homeVisible = true; updateView(); };
+$('show-bots').onclick = async () => {commandCenterUI?.close();threadUI?.cancel(); await flushDraft(); voiceInput?.cancel(); selects.close(); homeVisible = true; updateView(); };
 $('search-bots').onclick = () => { $('bot-filter').hidden = !$('bot-filter').hidden; if (!$('bot-filter').hidden) $('bot-filter').focus(); };
 $('bot-filter').oninput = () => render(state);
 $('workspace-profile').onclick = () => openSettings();
@@ -248,9 +262,11 @@ $('open-checkpoints').onclick=()=>run(()=>api.recoveryFolder());
 $('export-workspace').onclick = () => run(() => api.exportData('workspace'));
 $('share-conversation').onclick = () => run(() => api.exportData('conversation'));
 $('attach-menu').onclick = () => run(()=>api.attachFiles({conversationId:state.activeConversationId}));
+const effectiveBotProvider = (b = currentBot()) => b?.provider || state.settings.provider;
+const botModelField = (provider = effectiveBotProvider()) => provider === 'codex' ? 'codexModel' : provider === 'gemini' ? 'geminiModel' : provider === 'local' ? 'localModel' : 'model';
 $('chat-model').onchange = async () => {
   const previous = state.settings.model;
-  const result = await run(() => api.updateBot({id:state.activeBotId,[state.settings.provider==='codex'?'codexModel':'model']:$('chat-model').value}));
+  const result = await run(() => api.updateBot({id:state.activeBotId,[botModelField()]:$('chat-model').value}));
   if (!result) $('chat-model').value = previous;
 };
 let sidebarDrag = null;
@@ -264,12 +280,17 @@ function openBotDialog(edit = true) {
   $('bot-dialog-title').textContent = edit ? 'Edit bot' : 'Create a bot'; $('save-bot').textContent = edit ? 'Save bot' : 'Create bot';
   $('bot-title').value = bot?.name || ''; $('bot-system').value = bot?.instructions || '';
   $('bot-user-template').value = bot?.userPromptTemplate || '{{message}}'; $('bot-user-template').setCustomValidity('');
-  fillModels($('bot-model'),modelsForProvider(),state.settings.provider==='codex'?bot?.codexModel||'':bot?.model||'',true); $('bot-memory').value=bot?.memory||''; for(const key of ['web','files','computer','connections'])$('bot-'+key).checked=bot?.capabilities?.[key]!==false;
+  $('bot-provider').value = bot?.provider || '';
+  const syncDialogModels = () => { const p = $('bot-provider').value || state.settings.provider; fillModels($('bot-model'), modelsForProvider(p), bot?.[botModelField(p)] || '', true); selects.sync(); };
+  $('bot-provider').onchange = syncDialogModels;
+  syncDialogModels();
+  const normalizedCaps = { web: true, files: true, computer: false, connections: true, ...(bot?.capabilities || {}) };
+  $('bot-memory').value=bot?.memory||''; for(const key of ['web','files','computer','connections'])$('bot-'+key).checked=normalizedCaps[key]===true;
   $('avatar-controls').hidden = !edit; $('bot-dialog').showModal(); selects.sync(); $('bot-title').focus();
 }
-const createBot = setupCreateBot({api,onCreated:next=>{homeVisible=false;workspaceUI?.hideForHome();render(next);$('messages').scrollTop=$('messages').scrollHeight;$('prompt').focus();}});
+const createBot = setupCreateBot({api,onCreated:next=>{commandCenterUI?.close();homeVisible=false;workspaceUI?.hideForHome();render(next);$('messages').scrollTop=$('messages').scrollHeight;$('prompt').focus();}});
 $('new-bot').onclick = async () => {await flushDraft();voiceInput?.cancel();selects.close();createBot.open();}; $('edit-bot').onclick = () => {if(!threadUI?.showDetails())openBotDialog(true);};
-$('bot-form').onsubmit = async e => { e.preventDefault(); const value = { name: $('bot-title').value.trim(), instructions: $('bot-system').value, userPromptTemplate: $('bot-user-template').value, [state.settings.provider==='codex'?'codexModel':'model']:$('bot-model').value, memory:$('bot-memory').value, capabilities:Object.fromEntries(['web','files','computer','connections'].map(key=>[key,$('bot-'+key).checked])) };
+$('bot-form').onsubmit = async e => { e.preventDefault(); const chosenProvider = $('bot-provider').value, targetProvider = chosenProvider || state.settings.provider; const value = { name: $('bot-title').value.trim(), instructions: $('bot-system').value, userPromptTemplate: $('bot-user-template').value, provider: chosenProvider, ...(targetProvider !== 'demo' ? { [botModelField(targetProvider)]: $('bot-model').value } : {}), memory:$('bot-memory').value, capabilities:Object.fromEntries(['web','files','computer','connections'].map(key=>[key,$('bot-'+key).checked])) };
   if (value.userPromptTemplate.trim() && !value.userPromptTemplate.includes('{{message}}')) { $('bot-user-template').setCustomValidity('Include {{message}} where your message should go.'); $('bot-user-template').reportValidity(); return; }
   if (editingBot) value.id = editingBot;
   await flushDraft(); const result = await run(() => editingBot ? api.updateBot(value) : api.createBot(value));
@@ -317,14 +338,16 @@ function openSettings() {
   $('provider').value = state.settings.provider; $('base-url').value = state.settings.baseUrl; $('model').value = state.settings.model;
   $('claude-model').value = state.settings.provider === 'claude' ? state.settings.model : state.settings.providerDefaults?.claude?.model||'sonnet';
   fillModels($('codex-model'),codexModels,state.settings.provider==='codex'?state.settings.model:state.settings.providerDefaults?.codex?.model);
+  fillModels($('gemini-model'),geminiModels,state.settings.provider==='gemini'?state.settings.model:state.settings.providerDefaults?.gemini?.model||'gemini-4-neon');
   $('claude-effort').value = state.settings.provider==='claude'?state.settings.effort||'medium':state.settings.providerDefaults?.claude?.effort||'medium';
   syncCodexEffort(state.settings.provider==='codex'?state.settings.effort:state.settings.providerDefaults?.codex?.effort);
+  syncGeminiEffort(state.settings.provider==='gemini'?state.settings.effort:state.settings.providerDefaults?.gemini?.effort||'high');
   for(const [key,value] of Object.entries({...DEFAULT_RUN_LIMITS,...state.settings.runLimits}))$('limit-'+key).value=value;
   $('voice-language').value = state.settings.voiceLanguage || 'en';
   $('claude-model').onchange();
   $('appearance').value = localStorage.getItem('orbit-appearance') || 'system'; $('provider').onchange(); $('settings-dialog').showModal(); selects.sync();
 }
-$('provider').onchange = () => { $('codex-options').hidden=$('provider').value!=='codex';if($('provider').value==='codex')void checkCodexConnection(); $('local-options').hidden = $('provider').value !== 'local'; $('claude-options').hidden = $('provider').value !== 'claude'; $('model').required = $('provider').value === 'local'; if ($('provider').value === 'claude') void checkClaudeConnection(); };
+$('provider').onchange = () => { $('codex-options').hidden=$('provider').value!=='codex';if($('provider').value==='codex')void checkCodexConnection(); $('gemini-options').hidden=$('provider').value!=='gemini';if($('provider').value==='gemini')void checkGeminiConnection(); $('local-options').hidden = $('provider').value !== 'local'; $('claude-options').hidden = $('provider').value !== 'claude'; $('model').required = $('provider').value === 'local'; if ($('provider').value === 'claude') void checkClaudeConnection(); };
 $('claude-model').onchange = () => { $('claude-effort').disabled = $('claude-model').value === 'haiku'; selects.sync(); };
 async function checkClaudeConnection() {
   $('claude-status').textContent = 'Checking Claude sign-in…'; $('check-claude').disabled = true;
@@ -333,7 +356,7 @@ async function checkClaudeConnection() {
   finally { $('check-claude').disabled = false; }
 }
 $('check-claude').onclick = checkClaudeConnection;
-function modelsForProvider(){return state.settings.provider==='codex'?codexModels:[{id:'haiku',name:'Haiku'},{id:'sonnet',name:'Sonnet'},{id:'opus',name:'Opus'}];}
+function modelsForProvider(provider = effectiveBotProvider()){return provider==='codex'?codexModels:provider==='gemini'?geminiModels:provider==='local'?[{id:'qwen4-abliterated',name:'Qwen 4 abliterated (oMLX)'},...(state.settings.provider==='local'&&state.settings.model&&state.settings.model!=='qwen4-abliterated'?[{id:state.settings.model,name:state.settings.model}]:[])]:provider==='demo'?[]:[{id:'haiku',name:'Haiku'},{id:'sonnet',name:'Sonnet'},{id:'opus',name:'Opus'}];}
 function fillModels(select,models,selected,inherit=false){
  const choices=[...(inherit?[{id:'',name:'Use app default'}]:[]),...models];
  if(selected&&!choices.some(m=>m.id===selected))choices.push({id:selected,name:selected});
@@ -341,7 +364,7 @@ function fillModels(select,models,selected,inherit=false){
  const key=JSON.stringify(choices);if(select.dataset.models!==key){select.replaceChildren(...choices.map(m=>{const option=el('option',null,m.name);option.value=m.id;return option;}));select.dataset.models=key;}
  select.value=choices.some(m=>m.id===selected)?selected:(models.find(m=>m.isDefault)?.id||choices[0].id);select.disabled=!models.length&&!inherit;
 }
-function syncChatModels(bot){const codex=state.settings.provider==='codex';fillModels($('chat-model'),modelsForProvider(),(codex?bot.codexModel:bot.model)||state.settings.model);$('chat-model').disabled=isStreaming()||!modelsForProvider().length;}
+function syncChatModels(bot){const p=effectiveBotProvider(bot),list=modelsForProvider(p),fallback=p===state.settings.provider?state.settings.model:(p==='gemini'?'gemini-4-neon':p==='claude'?'sonnet':p==='codex'?'gpt-5.4':p==='local'?'qwen4-abliterated':'');fillModels($('chat-model'),list,bot[botModelField(p)]||fallback);$('chat-model').disabled=isStreaming()||!list.length;}
 function syncCodexEffort(preferred){
  const model=codexModels.find(m=>m.id===$('codex-model').value),efforts=model?.efforts?.length?model.efforts:['low','medium','high'];const selected=preferred||$('codex-effort').value||model?.defaultEffort;
  fillModels($('codex-effort'),efforts.map(id=>({id,name:{xhigh:'Extra high',max:'Maximum',ultra:'Ultra'}[id]||id[0].toUpperCase()+id.slice(1)})),efforts.includes(selected)?selected:model?.defaultEffort||efforts[0]);selects.sync();
@@ -353,9 +376,23 @@ async function checkCodexConnection(){
  codexLoading=(async()=>{try{codexConnection=await api.codexStatus();$('codex-status').textContent=codexConnection.message;if(codexConnection.signedIn){codexModels=await api.codexModels();const selected=$('codex-model').value|| (state.settings.provider==='codex'?state.settings.model:state.settings.providerDefaults?.codex?.model);fillModels($('codex-model'),codexModels,selected);syncCodexEffort();}if(state)render(state);}catch(error){$('codex-status').textContent=error.message||'Could not check Codex. Try again.';}finally{$('check-codex').disabled=false;codexLoading=null;selects.sync();}})();return codexLoading;
 }
 $('check-codex').onclick=checkCodexConnection;
+function syncGeminiEffort(preferred){
+ const model=geminiModels.find(m=>m.id===$('gemini-model').value),efforts=model?.efforts?.length?model.efforts:['low','medium','high'];const selected=preferred||$('gemini-effort').value||model?.defaultEffort;
+ fillModels($('gemini-effort'),efforts.map(id=>({id,name:{xhigh:'Extra high',max:'Maximum',ultra:'Ultra'}[id]||id[0].toUpperCase()+id.slice(1)})),efforts.includes(selected)?selected:model?.defaultEffort||efforts[0]);selects.sync();
+}
+$('gemini-model').onchange=()=>syncGeminiEffort();
+async function checkGeminiConnection(){
+ if(geminiLoading)return geminiLoading;
+ $('gemini-status').textContent='Checking Antigravity / Google AI Ultra sign-in…';$('check-gemini').disabled=true;
+ geminiLoading=(async()=>{try{geminiConnection=await api.geminiStatus();$('gemini-status').textContent=geminiConnection.message;const loaded=await api.geminiModels();if(Array.isArray(loaded)&&loaded.length){geminiModels=loaded;const selected=$('gemini-model').value||(state.settings.provider==='gemini'?state.settings.model:state.settings.providerDefaults?.gemini?.model||'gemini-4-neon');fillModels($('gemini-model'),geminiModels,selected);syncGeminiEffort();}if(state)render(state);}catch(error){$('gemini-status').textContent=error.message||'Could not check Gemini. Try again.';}finally{$('check-gemini').disabled=false;geminiLoading=null;selects.sync();}})();return geminiLoading;
+}
+$('check-gemini').onclick=checkGeminiConnection;
 $('settings-button').onclick = openSettings; $('configure-backend').onclick = openSettings;
 $('settings-form').onsubmit = async e => { e.preventDefault();
-  const result = await run(() => api.updateSettings({ runLimits:Object.fromEntries(Object.keys(DEFAULT_RUN_LIMITS).map(key=>[key,Number($('limit-'+key).value)])),profileAvatarDataUrl: pendingProfileAvatar, displayName: $('profile-name').value.trim(), provider: $('provider').value, baseUrl: $('base-url').value.trim(), model: $('provider').value === 'claude' ? $('claude-model').value : $('provider').value==='codex'?$('codex-model').value:$('model').value.trim(), effort: $('provider').value==='codex'?$('codex-effort').value:$('claude-effort').value, voiceCleanup: true, voiceLanguage: $('voice-language').value }));
+  const providerChoice = $('provider').value;
+  const chosenModel = providerChoice === 'claude' ? $('claude-model').value : providerChoice === 'codex' ? $('codex-model').value : providerChoice === 'gemini' ? $('gemini-model').value : $('model').value.trim();
+  const chosenEffort = providerChoice === 'codex' ? $('codex-effort').value : providerChoice === 'gemini' ? $('gemini-effort').value : $('claude-effort').value;
+  const result = await run(() => api.updateSettings({ runLimits:Object.fromEntries(Object.keys(DEFAULT_RUN_LIMITS).map(key=>[key,Number($('limit-'+key).value)])),profileAvatarDataUrl: pendingProfileAvatar, displayName: $('profile-name').value.trim(), provider: providerChoice, baseUrl: $('base-url').value.trim(), model: chosenModel, effort: chosenEffort, voiceCleanup: true, voiceLanguage: $('voice-language').value }));
   if (result) { localStorage.setItem('orbit-appearance', $('appearance').value); applyTheme(await api.systemDark()); $('settings-dialog').close(); }
 };
 function applyTheme(systemDark) { const choice = localStorage.getItem('orbit-appearance') || 'system'; document.documentElement.dataset.theme = choice === 'system' ? (systemDark ? 'dark' : 'light') : choice; if (state) render(state); }
@@ -451,10 +488,12 @@ $('dropzone').ondrop = e => { e.preventDefault(); $('dropzone').classList.remove
 $('avatar-dialog').addEventListener('paste', e => { if (e.target.matches('input,textarea')) return; const item = [...e.clipboardData.items].find(x => x.type.startsWith('image/')); if (item) { e.preventDefault(); fromFile(item.getAsFile()); } });
 $('avatar-dialog').addEventListener('close', () => { imageSequence++; pointer = null; });
 workspaceUI=setupWorkspace({api,getState:()=>state,run,avatar:bot=>makeAvatar(bot,false,'workspace'),onOpenSource:id=>navigate(()=>api.selectConversation({id}))});
+commandCenterUI=setupCommandCenter({api,getState:()=>state,onSelectBot:id=>navigate(()=>api.selectBot({id})),onCloseWorkspace:()=>workspaceUI?.hideForHome()});
+for(const id of ['show-files','show-memory','show-t3','show-xray','show-computer'])$(id)?.addEventListener('click',()=>commandCenterUI?.close(),true);
 setupMessaging({api,getState:()=>state});
 selects.refresh();
-threadUI=setupThreads({api,getState:()=>state,navigate,avatar:(bot,location='thread')=>makeAvatar(bot,false,location),onCreated:render,onDeleted:render,beforeDelete:async conversationId=>{if(conversationId===state.activeConversationId){voiceInput?.cancel();selects.close();}await flushDraft();},beforeCompose:async()=>{voiceInput?.cancel();selects.close();await flushDraft();return workspaceUI.beforeNavigate();},onModeChange:()=>{homeVisible=false;updateView();refreshComposer();},onError:notice});
+threadUI=setupThreads({api,getState:()=>state,navigate,avatar:(bot,location='thread')=>makeAvatar(bot,false,location),onCreated:render,onDeleted:render,beforeDelete:async conversationId=>{if(conversationId===state.activeConversationId){voiceInput?.cancel();selects.close();}await flushDraft();},beforeCompose:async()=>{commandCenterUI?.close();voiceInput?.cancel();selects.close();await flushDraft();return workspaceUI.beforeNavigate();},onModeChange:()=>{homeVisible=false;updateView();refreshComposer();},onError:notice});
 setupMentions({getState:()=>state});
-setupComposerMenu({api:{...api,attachFiles:async value=>{const conversationId=threadUI.composing?await threadUI.commit():value.conversationId;return api.attachFiles({conversationId});}},getState:()=>state,run,workspace:{...workspaceUI,openSchedules:async()=>{try{if(threadUI.composing)await threadUI.commit();workspaceUI.openSchedules();}catch(error){notice(error);}},openComputer:async options=>{try{if(threadUI.composing)await threadUI.commit();workspaceUI.openComputer(options);}catch(error){notice(error);}}}});
+setupComposerMenu({api:{...api,attachFiles:async value=>{const conversationId=threadUI.composing?await threadUI.commit():value.conversationId;return api.attachFiles({conversationId});}},getState:()=>state,run,workspace:{...workspaceUI,openSchedules:async()=>{try{commandCenterUI?.close();if(threadUI.composing)await threadUI.commit();workspaceUI.openSchedules();}catch(error){notice(error);}},openComputer:async options=>{try{commandCenterUI?.close();if(threadUI.composing)await threadUI.commit();workspaceUI.openComputer(options);}catch(error){notice(error);}}}});
 const edition=await api.edition();$('home-title').textContent=edition.name;document.title=edition.name;document.documentElement.dataset.edition=edition.id;$('app-build').textContent=`${edition.name} ${edition.version} · ${edition.platform} ${edition.arch}`;
-api.onState(render); await run(async () => api.snapshot()); if (state.settings.provider === 'claude') void checkClaudeConnection();if(state.settings.provider==='codex')void checkCodexConnection(); $('prompt').focus();
+api.onState(render); await run(async () => api.snapshot()); if (state.settings.provider === 'claude') void checkClaudeConnection();if(state.settings.provider==='codex')void checkCodexConnection();if(state.settings.provider==='gemini'||state.bots.some(b=>b.provider==='gemini'))void checkGeminiConnection(); $('prompt').focus();
