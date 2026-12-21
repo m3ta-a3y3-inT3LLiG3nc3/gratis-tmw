@@ -258,6 +258,7 @@ const L3_TOKENS = new Set([
   'deploy',
   'release',
   'merge',
+  'cutover',
   'orbit',
 ]);
 

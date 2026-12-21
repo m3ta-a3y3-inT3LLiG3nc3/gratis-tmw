@@ -1,29 +1,29 @@
-# QB.ai — Willow Voice Styles Pack & 5-App Convergence Blueprint (Waves 1–3 Landed)
+# QB.ai — Willow Voice Styles Pack & 5-App Convergence Blueprint (Waves 1–6 Landed)
 
 **Updated:** `2026-12-20`
 **Product:** `QB.ai` (`com.th3m3taway.qbai`) — powered by `Qu3bii (QB)` at `http://127.0.0.1:9700`
-**Scope Decision:** Willow Voice **Prompt** and **Edit** modes are rebuilt exclusively as **`QB.ai` Willow Styles** — one **Prompt Style** and one **Edit Style** per `QB.ai` target surface (`5` targets = `10` Willow Styles). **`OpenClicky`** and **`Roamies`** are retired as standalone Willow targets and merged alongside **`HeyClicky (Gratis)`**, **`Hover (ReflexDesk)`**, and **`Freefall`** into **`QB.ai`**.
+**Scope Decision:** Willow Voice **Prompt** and **Edit** modes are rebuilt exclusively as **`QB.ai` Willow Styles** — one **Prompt Style** and one **Edit Style** per `QB.ai` target surface (`5` targets = `10` Willow Styles). **`OpenClicky`** and **`Roamies`** are retired as standalone Willow targets and merged alongside **`HeyClicky (Gratis)`**, **`Hover (ReflexDesk)`**, and **`Freefall`** into **`QB.ai`** across all 6 convergence waves.
 
 ---
 
-## 1. 5-App -> `QB.ai` Reverse-Engineering & Merge Architecture (Waves 1–3 Landed)
+## 1. 5-App -> `QB.ai` Reverse-Engineering & Merge Architecture (Waves 1–6 Landed)
 
 | Merged Source | Upstream Repo | Convergence State | Capabilities Merged & Upgraded in `QB.ai` |
 | --- | --- | --- | --- |
-| **HeyClicky / Gratis** | `m3ta-a3y3-inT3LLiG3nc3/gratis-tmw` | `merged` | Electron Liquid Glass cockpit (`#001635` navy / `#C58E33` gold / brushed titanium), Mission Rooms (`01`–`04`), encrypted `MemoryService` + local ONNX embeddings, `T3Tasks`, Composio OAuth, owner-linked Slack transport, `127.0.0.1:9783` loopback bridge. |
-| **OpenClicky** | `m3ta-a3y3-inT3LLiG3nc3/openclicky` | `merged` (Willow target retired) | 10-specialist fleet (`@Atlas`, `@Archivist`, `@Prism`, `@Relay`, `@Gage`, `@Forge`, `@Sentinel`, `@Ledger`, `@Context-Scribe`, `@Skill-Smith`), progressive 3-tier `SkillsBridge` (`~/.agents/skills`), `BuddyDictationManager` / `VoiceStudio` voice pipelines upgraded into `QB.ai` Willow Styles, `CircleSelect` freehand ray-cast snap geometry (`src/qbai-presence-notch.mjs`). |
-| **Roamies** | `m3ta-a3y3-inT3LLiG3nc3/Roamies` | `merged` (Willow target retired) | Living 7-state JARVIS / Qu3bii presence aura & 4 hologram looks, Game-Mode fullscreen/pointer-lock sidebar dock policy, Dynamic Notch Quick-Ask capsule (`#quick-ask-dialog`, `Cmd/Ctrl+Shift+Space`), and proactive commitment follow-through staged strictly under `QB (:9700)`. |
-| **Hover (ReflexDesk)** | `m3ta-a3y3-inT3LLiG3nc3/hover-tmw` | `merged-live-bridge` | Ephemeral loopback `reflexdesk` stdio MCP auto-bridge (`--auto-bridge-readonly`), 5-rung Path-of-Least-Resistance routing ladder receipts rendered live in `QB.ai` X-ray, native Rust `Origin::Mcp` 45s confirmation gate, password-vault & Incognito shields, and opt-in Web Audio soundfield receipt cues (`src/qbai-visual-guide.mjs`). |
-| **Freefall** | `m3ta-a3y3-inT3LLiG3nc3/freefall` | `retired-patterns-merged` (`:8766` retired) | Multi-badge numbered SVG Visual Guide callouts & collision-free card placement, `FrameGate` (`256x160` BT.601 luma delta detector), `OwnWindowFilter`, `SecureFieldMask`, fast planner/decision split, and `Cmd/Ctrl+Enter` Return-Key Send Guard absorbed into `QB.ai` (`src/qbai-visual-guide.mjs`). |
+| **HeyClicky / Gratis** | `m3ta-a3y3-inT3LLiG3nc3/gratis-tmw` | `merged` | Electron Liquid Glass cockpit (`#001635` navy / `#C58E33` gold / brushed titanium), Mission Rooms (`01`–`04`), encrypted `MemoryService` + local ONNX embeddings, `T3Tasks`, Composio OAuth, owner-linked Slack transport, `127.0.0.1:9783` loopback bridge, One Shared Tool Rail (`src/qbai-shared-rail-grader.mjs`). |
+| **OpenClicky** | `m3ta-a3y3-inT3LLiG3nc3/openclicky` | `merged` (Willow target retired) | 10-specialist fleet (`@Atlas`, `@Archivist`, `@Prism`, `@Relay`, `@Gage`, `@Forge`, `@Sentinel`, `@Ledger`, `@Context-Scribe`, `@Skill-Smith`), progressive 3-tier `SkillsBridge` (`~/.agents/skills`), Willow Styles, `CircleSelect` ray-cast snap (`src/qbai-presence-notch.mjs`), 8 frontmost `AppSkillContext` profiles (`src/qbai-app-intelligence.mjs`), `[POINT]`/`[RECT]`/`[SCRIBBLE]` parser + generation-safe `ResponseOverlayAutoHidePolicy` (`src/qbai-ink-briefing.mjs`). |
+| **Roamies** | `m3ta-a3y3-inT3LLiG3nc3/Roamies` | `merged` (Willow target retired) | Living 7-state JARVIS / Qu3bii presence aura & 4 hologram looks, Game-Mode dock policy, Dynamic Notch Quick-Ask capsule (`#quick-ask-dialog`, `Cmd/Ctrl+Shift+Space`), `QB (:9700)` commitment staging (`src/qbai-presence-notch.mjs`), Catmull-Rom Hand-Drawn Screen Ink (`renderHandDrawnInkSvg`), and `04:00` Morning Briefing directive (`src/qbai-ink-briefing.mjs`). |
+| **Hover (ReflexDesk)** | `m3ta-a3y3-inT3LLiG3nc3/hover-tmw` | `merged-live-bridge` | Ephemeral loopback `reflexdesk` stdio MCP auto-bridge (`--auto-bridge-readonly`), 5-rung routing receipts in X-ray, Rust `Origin::Mcp` 45s confirmation gate, Vault/Incognito shields & soundfield cues (`src/qbai-visual-guide.mjs`), `redactSensitiveText`, `detectScreenPromptInjection`, `buildLearnedWorkflow` (`src/qbai-app-intelligence.mjs`), `-32602` inbound MCP wall & 4-Turn Voice Receipt Grader (`src/qbai-shared-rail-grader.mjs`). |
+| **Freefall** | `m3ta-a3y3-inT3LLiG3nc3/freefall` | `retired-patterns-merged` (`:8766` retired) | Multi-badge numbered SVG Visual Guide callouts, `FrameGate` (`256x160` BT.601 luma delta detector), `OwnWindowFilter`, `SecureFieldMask`, `Cmd/Ctrl+Enter` Return-Key Send Guard (`src/qbai-visual-guide.mjs`), `$0` Zero-LLM Instant Command Grammar (`parseInstantCommand`, EN/ES), and privacy-fenced `AppNotesStore` (`src/qbai-app-intelligence.mjs`). |
 
 ### 7 Piece-Part Layers Inside `QB.ai`
-1. **Capture, `FrameGate` & Window Hygiene:** `src/qbai-visual-guide.mjs` (`FrameGate` `256x160` + `OwnWindowFilter` + `SecureFieldMask` + Vault/Incognito shields; built-in `capabilities.computer: false` by default).
-2. **Fast Triage & Routing Judge:** `Gemini Helium` / `Gemini 4 Hydrogen` + local `oMLX (:8000)` fast triage before escalating to flagship `Gemini 4 Neon`.
-3. **Super-Assistant Brain, Living Presence & Fleet:** `Qu3bii (QB)` (`http://127.0.0.1:9700`) + `src/qbai-presence-notch.mjs` + 10 seeded specialists + 4 pinned Mission Rooms.
-4. **Voice Dictation, Scribe Edit & `QB.ai` Willow Styles:** `src/willow-styles.mjs` + `src/voice.mjs` + Composer Willow Style Bar + `GET /v1/willow-styles`.
-5. **5-Rung Routing Ladder, `CircleSelect` & Visual Guide:** `src/mcp-broker.mjs` + `src/xray.mjs` 5-Rung Receipts + CSP-safe Multi-Badge SVG Visual Guide + `POST /v1/circle-select-snap`.
-6. **Encrypted Memory, Knowledge Triad, Commitments & 3-Tier Skills:** `MemoryService` + `~/M3TA-Vault` / `OpenKnowledge (:62625)` / `Notion` / `Tana` / `Paperclip (:3100)` + `SkillsBridge` + `QB (:9700)` Commitment Staging.
-7. **QBAS Governance & Privacy Fence:** `QBAS (:8765)` hash-chained audit + `OpenFuse (:8797)` L3+ Visual Tap + standing holds (`revenue`, `posting`, `external_send`, `orbit`, `rerender`) + Human-Only Privacy Fence + strict `Th3 M3ta Way` vs `Meta Lotus Group` entity-tree isolation.
+1. **Capture, `FrameGate`, Window Hygiene & Prompt-Injection Shield:** `src/qbai-visual-guide.mjs` + `src/qbai-app-intelligence.mjs` (`FrameGate` `256x160` + `OwnWindowFilter` + `SecureFieldMask` + Vault/Incognito shields + `detectScreenPromptInjection`; built-in `capabilities.computer: false` by default).
+2. **Rung 1 `$0` Instant Grammar & Fast Triage:** `parseInstantCommand` (`$0` / `0` tokens) + `Gemini Helium` / `Gemini 4 Hydrogen` + local `oMLX (:8000)` fast triage before escalating to flagship `Gemini 4 Neon`.
+3. **Super-Assistant Brain, Living Presence, `04:00` Brief & Fleet:** `Qu3bii (QB)` (`http://127.0.0.1:9700`) + `src/qbai-presence-notch.mjs` + `buildMorningBriefingDirective` + 10 seeded specialists + 4 pinned Mission Rooms.
+4. **Voice Dictation, Scribe Edit, Loopback `VoiceStudio` & `QB.ai` Willow Styles:** `src/willow-styles.mjs` + `src/voice.mjs` + `buildLocalVoiceStudioRequest` + Composer Willow Style Bar + `GET /v1/willow-styles`.
+5. **5-Rung Routing Ladder, `CircleSelect`, Visual Tags & Catmull-Rom Screen Ink:** `src/mcp-broker.mjs` + `src/xray.mjs` 5-Rung Receipts + Multi-Badge SVG Visual Guide + `[POINT]`/`[RECT]`/`[SCRIBBLE]` Catmull-Rom Ink (`src/qbai-ink-briefing.mjs`).
+6. **One Shared Tool Rail, Encrypted Memory, `AppNotes`, Workflows & 3-Tier Skills:** `QBAI_SHARED_TOOL_RAIL` (`-32602` MCP wall) + `MemoryService` + `AppNotesStore` + `buildLearnedWorkflow` + `SkillsBridge` + `QB (:9700)` Commitment Staging.
+7. **QBAS Governance, Release/Cutover Gate & Privacy Fence:** `QBAS (:8765)` hash-chained audit + `OpenFuse (:8797)` L3+ Visual Tap (`repo.merge_to_main` & `cutover.mac_m5_max` gated) + standing holds + Human-Only Privacy Fence + strict `Th3 M3ta Way` vs `Meta Lotus Group` entity-tree isolation.
 
 ---
 
@@ -225,7 +225,7 @@ oMLX
 
 ---
 
-## 4. Wave 2 & Wave 3 Capabilities Merged into `QB.ai`
+## 4. Waves 2 Through 6 Merged into `QB.ai` (100% 5-App Convergence Complete)
 
 ### Wave 2 — Living Presence, Notch Quick-Ask, `CircleSelect` & `QB (:9700)` Commitments (`src/qbai-presence-notch.mjs`)
 - **7-State Living Presence & 4 Hologram Looks:** `idle`, `listening`, `thinking`, `speaking`, `guiding`, `awaiting-visual-tap`, and `commitment-due` across `titanium-hex`, `jarvis-orb`, `notch-capsule`, and `akashic-prism`.
@@ -237,5 +237,21 @@ oMLX
 ### Wave 3 — `FrameGate`, Privacy Shields, 5-Rung `Hover` X-ray Receipts & Multi-Badge Visual Guide (`src/qbai-visual-guide.mjs`)
 - **`FrameGate` (`256 x 160`):** Cell-centered BT.601 luma delta detector (`threshold = 6`) with accumulating baseline so unchanged frames emit `null` and localized UI changes emit exact `[x, y, width, height]` delta bounds.
 - **`OwnWindowFilter` & Desktop Privacy Shields:** Self-window exclusion (`chooseOwnWindowFilter`, `ownWindowFilterShows`), password-vault bundle blocking (`1Password`, `Bitwarden`, `Keychain`, `Apple Passwords`, `Dashlane`, `LastPass`), Incognito/Private window title blocking, and `AXSecureTextField` / API-key redaction masks (`evaluateDesktopPrivacyShields`).
-- **5-Rung `Hover` X-ray Receipts & Multi-Badge SVG Visual Guide:** Every X-ray tool trace in `src/xray.mjs` attaches `extractHoverInspectionReceipt`, rendering 5-Rung ladder badges, Vault/Incognito/SecureField shield alerts, and a collision-free numbered SVG Visual Guide (`placeCalloutCard`, `buildNumberedVisualGuide`, `renderVisualGuideSvg`) via CSP-safe `data:image/svg+xml` previews.
+- **5-Rung `Hover` X-ray Receipts & Multi-Badge SVG Visual Guide:** Every X-ray tool trace in `src/xray.mjs` attaches `extractHoverInspectionReceipt`, rendering 5-Rung ladder badges, Vault/Incognito/SecureField/Prompt-Injection shield alerts, and a collision-free numbered SVG Visual Guide (`placeCalloutCard`, `buildNumberedVisualGuide`, `renderVisualGuideSvg`) via CSP-safe `data:image/svg+xml` previews.
 - **Opt-In Web Audio Soundfield Receipts:** `playSoundfieldReceipt` is muted by default (`enabled: false`) and honors `prefers-reduced-motion: reduce`.
+
+### Wave 4 — Zero-LLM Instant Grammar, Frontmost `AppSkillContext`, `AppNotes` & Learned Workflows (`src/qbai-app-intelligence.mjs`)
+- **Zero-LLM Rung 1 Instant Command Grammar (`parseInstantCommand`):** Resolves deterministic English & Spanish commands (`scroll up|down`, page scrolls, 15s `again` / `a little more` repeat window, `next/previous tab`, `zoom in/out`, browser-scoped `find`/`back`/`forward`/`reload`/`new tab`, `undo`, and safe `open <app>`) at `$0` / `0` tokens while rejecting compound multi-clause tasks and retired/vault targets (`POST http://127.0.0.1:9783/v1/instant-command`).
+- **Frontmost `AppSkillContext` & Privacy-Scoped `AppNotesStore`:** 8 built-in application skill profiles (`VS Code`, `Xcode`, `Terminal`, `Figma`, `Blender`, `Notion`, `AFFiNE`, `Safari / Browser`) with automatic `QB.ai` self-exclusion (`resolveAppSkillContext`), plus entity-isolated, vault-excluded per-app notes (`AppNotesStore`, `selectEligibleAppChoices`).
+- **Secret Redactor, Prompt-Injection Shield & Workflow Hints:** `redactSensitiveText` masks API/Bearer/JWT/PEM secrets to `[private]`, `detectScreenPromptInjection` blocks screen/DOM injection at `score >= 0.45`, and `buildLearnedWorkflow` / `toWorkflowPlannerHint` produce 24-step redacted workflow hints.
+
+### Wave 5 — `[POINT]`/`[RECT]`/`[SCRIBBLE]` Tags, Hand-Drawn Catmull-Rom Ink, Auto-Hide & 04:00 Briefing (`src/qbai-ink-briefing.mjs`)
+- **Visual Pointing Tag Parser & Streaming Stripper:** `stripTrailingVisualGuidanceTagFragment` hides partial tag tokens during streaming, while `parseVisualPointingTags` extracts `[POINT]`, `[RECT]`, and `[SCRIBBLE]` guidance overlays (`POST http://127.0.0.1:9783/v1/visual-tags/parse`).
+- **Hand-Drawn Catmull-Rom Screen Ink & Stepped HUD Frames:** `catmullRomSpline`, `densifyInkPolyline`, `steppedPixelFrame`, and CSP-safe `renderHandDrawnInkSvg` render hand-drawn screen walkthroughs inside `QB.ai` X-ray.
+- **Generation-Safe Overlay Auto-Hide & 04:00 Morning Briefing:** `ResponseOverlayAutoHidePolicy` prevents stale timers from hiding newer response cards; `briefDay` (04:00 AM turnover) + `buildMorningBriefingDirective` assemble entity-isolated morning briefings; `buildLocalVoiceStudioRequest` locks TTS synthesis strictly to `http://127.0.0.1` loopback.
+
+### Wave 6 — QBAS L3+ Merge & Cutover Approval Gate, One Shared Tool Rail & 4-Turn Voice Grader (`src/qbai-shared-rail-grader.mjs`)
+- **One Shared Tool Rail & `-32602` Inbound MCP Wall:** `exportSharedToolRailSchemas` generates identical schemas across MCP JSON Schema, Gemini Voice, and Typed Chat (`GET http://127.0.0.1:9783/v1/shared-tool-rail`), while `validateSharedRailCall` enforces `additionalProperties: false`, `1600`-char / `4096`-byte bounds, NUL-byte rejection, and JSON-RPC `-32602` denial on inbound MCP internal tools.
+- **Deterministic 4-Turn Voice Receipt Grader:** `gradeFourTurnVoiceReceipts` grades mid-sentence correction (`"tomorrow"` -> `"Friday at noon"`), FTS recall sync, `save_memory` / `recall_memory` tool receipts, run/duration caps (`<= 3` runs, `<= 90s`), and clean process hangup strictly from recorded state.
+- **QBAS L3+ Approval Cards Required Before Merge to `main` or Mac Cutover:** `CommandCenterService.stageReleaseApprovalCards` stages `PENDING` L3 QBAS cards (`repo.merge_to_main` and `cutover.mac_m5_max`), `CommandCenterService.verifyReleaseApproval` verifies C0ACH M3TA's `visualTap: true` approval + valid SHA-256 audit chain, and `scripts/mac-cutover.sh --require-qbas-approval` fails closed with `QBAS_CUTOVER_APPROVAL_REQUIRED` until approved.
+

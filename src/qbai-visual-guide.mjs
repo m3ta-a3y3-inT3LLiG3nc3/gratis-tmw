@@ -6,6 +6,7 @@
 // 4. Collision-free Multi-Badge Visual Guide & SVG Callout Renderer (Freefall OverlayGeometry + OpenClicky VisualGuidance)
 // 5. Hover reflexdesk 5-Rung AX-Tree Inspection Receipt Parser & Opt-In Web Audio Soundfield Receipts
 
+import { detectScreenPromptInjection } from './qbai-app-intelligence.mjs';
 import { intersectRects, normalizeRect } from './qbai-presence-notch.mjs';
 
 export const FRAME_GATE_COLS = 256;
@@ -467,7 +468,14 @@ export function extractHoverInspectionReceipt(event = {}) {
     elements: rawElements,
   });
 
-  const safeTargets = shields.captureBlocked
+  const combinedScreenText = [
+    windowTitle,
+    typeof event.result === 'string' ? event.result : '',
+    ...rawElements.map(el => `${el?.title || ''} ${el?.label || ''} ${el?.description || ''}`),
+  ].join('\n');
+  const promptInjection = detectScreenPromptInjection(combinedScreenText);
+
+  const safeTargets = shields.captureBlocked || promptInjection.blocked
     ? []
     : rawElements.filter(el => {
         const role = String(el?.role || el?.subrole || '').toLowerCase();
@@ -486,6 +494,12 @@ export function extractHoverInspectionReceipt(event = {}) {
     redactedRects: shields.redactedRects,
   });
 
+  const inkStrokes =
+    !shields.captureBlocked && !promptInjection.blocked && Array.isArray(rawResult?.inkStrokes)
+      ? rawResult.inkStrokes
+      : [];
+  const inkCaption = String(rawResult?.inkCaption || '').trim();
+
   const isMutatingDesktop = ladder.rung === 5;
   return {
     ladder,
@@ -494,9 +508,13 @@ export function extractHoverInspectionReceipt(event = {}) {
     windowTitle: windowTitle || null,
     ownWindowExcluded: rawResult?.ownWindowExcluded !== false,
     shields,
+    promptInjection,
     requiresOriginMcp45sConfirm: isMutatingDesktop,
     requiresQbasVisualTap: isMutatingDesktop || event.status === 'approval',
     visualGuide,
+    inkStrokes,
+    inkCaption,
+    hasInkOverlay: inkStrokes.length > 0,
     hasVisualOverlay: visualGuide.badges.length > 0 || visualGuide.redactedRects.length > 0,
   };
 }

@@ -493,7 +493,7 @@ test('DOM UI Verification (linkedom): index.html Quick-Ask capsule, 8-panel Comm
 
   // 2. Mount 8-Panel Command Center and verify data-edition="qb-ai", Panel 08 Presence, WAI-ARIA tabs & Copy button
   const convergence = buildQbaiConvergenceSnapshot();
-  assert.equal(convergence.completedWaves.length, 3);
+  assert.equal(convergence.completedWaves.length, 6);
 
   const mockSnapshot = {
     activeContext: { laneId: '03', entityTree: 'th3-m3ta-way' },
@@ -522,7 +522,7 @@ test('DOM UI Verification (linkedom): index.html Quick-Ask capsule, 8-panel Comm
   assert.equal(panels.at(-1).dataset.ccPanel, 'willow-convergence');
   assert.match(drawer.textContent, /QB\.ai Command Center/);
   assert.match(drawer.textContent, /Presence: Awaiting C0ACH M3TA L3\+ Visual Tap/);
-  assert.match(drawer.textContent, /Waves 1–3 Merged/);
+  assert.match(drawer.textContent, /Waves 1–6 Merged/);
 
   // Test copy button and WAI-ARIA tab switching across styles -> convergence -> dictionary
   const copyPackBtn = [...panels.at(-1).querySelectorAll('button')].find(b =>

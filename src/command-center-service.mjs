@@ -22,8 +22,13 @@ import {
   GENESIS_HASH,
 } from './qbas-bridge.mjs';
 import { validateTiming } from './schedules.mjs';
+import { QBAI_APP_SKILL_CONTEXTS } from './qbai-app-intelligence.mjs';
 import { buildQbaiConvergenceSnapshot } from './qbai-convergence.mjs';
 import { buildWave2PresenceSnapshot } from './qbai-presence-notch.mjs';
+import {
+  QBAI_RELEASE_APPROVAL_CARDS,
+  exportSharedToolRailSchemas,
+} from './qbai-shared-rail-grader.mjs';
 import { exportWillowStylePack } from './willow-styles.mjs';
 
 const BYTES_PER_GB = 1024 ** 3;
@@ -794,6 +799,51 @@ export class CommandCenterService {
       }),
       willowStyles: exportWillowStylePack(),
       convergence: buildQbaiConvergenceSnapshot(),
+      sharedToolRail: exportSharedToolRailSchemas(),
+      appSkillContexts: QBAI_APP_SKILL_CONTEXTS.map(ctx => ({
+        id: ctx.id,
+        appName: ctx.appName,
+        bundleId: ctx.bundleId,
+        preferredRung: ctx.preferredRung,
+        tagline: ctx.tagline,
+      })),
+      releaseGates: (() => {
+        const resolveCardState = actionName => {
+          const matching = approvalItems.filter(item => item.action === actionName);
+          const approved = matching.find(
+            item => item.status === 'approved' && (item.visualTapConfirmed === true || item.visualTap === true),
+          );
+          if (approved) {
+            return {
+              action: actionName,
+              status: 'approved',
+              requestId: approved.requestId,
+              visualTapRequired: true,
+              approvedBy: approved.decidedBy || 'C0ACH M3TA',
+            };
+          }
+          const pending = matching.find(item => item.status === 'pending');
+          if (pending) {
+            return {
+              action: actionName,
+              status: 'pending_c0ach_visual_tap',
+              requestId: pending.requestId,
+              riskLevel: pending.riskLevel,
+              visualTapRequired: true,
+            };
+          }
+          return {
+            action: actionName,
+            status: 'not_staged',
+            requestId: null,
+            visualTapRequired: true,
+          };
+        };
+        return {
+          mergeToMain: resolveCardState(QBAI_RELEASE_APPROVAL_CARDS.mergeToMain.action),
+          macCutover: resolveCardState(QBAI_RELEASE_APPROVAL_CARDS.macCutover.action),
+        };
+      })(),
     };
   }
 
@@ -985,5 +1035,94 @@ export class CommandCenterService {
     }
 
     return proposal;
+  }
+
+  async stageReleaseApprovalCards({
+    branch = 'feat/qb-ai-willow-styles-merge',
+    headCommit = '',
+  } = {}) {
+    await this._ensureLoaded();
+    if (!this.qbas) {
+      throw new Error('CommandCenterService requires a configured QbasBridge.');
+    }
+    const existing = await this.qbas.listRequests();
+    const results = {};
+
+    for (const [key, spec] of Object.entries(QBAI_RELEASE_APPROVAL_CARDS)) {
+      const reusable = existing.find(
+        req =>
+          req.action === spec.action
+          && req.entityTree === this.entityTree
+          && (req.status === 'pending' || (req.status === 'approved' && req.decision?.visualTap === true)),
+      );
+      if (reusable) {
+        results[key] = reusable;
+        continue;
+      }
+      const created = await this.qbas.createRequest({
+        action: spec.action,
+        surface: spec.surface,
+        layer: spec.layer,
+        requestedBy: 'Qu3bii (QB)',
+        activeEntityTree: this.entityTree,
+        payload: {
+          title: spec.title,
+          description: spec.description,
+          sourceBranch: String(branch || 'feat/qb-ai-willow-styles-merge').trim(),
+          targetBranch: 'main',
+          ...(headCommit ? { headCommit: String(headCommit).trim() } : {}),
+          visualTapRequired: true,
+        },
+      });
+      results[key] = created;
+    }
+
+    const audit = await this.qbas.verifyAudit();
+    return {
+      staged: true,
+      neverSelfApproved: true,
+      mergeToMain: results.mergeToMain,
+      macCutover: results.macCutover,
+      audit,
+    };
+  }
+
+  async verifyReleaseApproval({ action, requestId = '' } = {}) {
+    await this._ensureLoaded();
+    if (!this.qbas) {
+      throw new Error('CommandCenterService requires a configured QbasBridge.');
+    }
+    const cleanAction = String(action || '').trim();
+    if (!cleanAction) {
+      throw new Error('verifyReleaseApproval requires an action identifier.');
+    }
+    const audit = await this.qbas.verifyAudit();
+    if (!audit.valid) {
+      const err = new Error('QBAS SHA-256 audit chain failed verification; refusing release/cutover.');
+      err.code = 'QBAS_AUDIT_INVALID';
+      throw err;
+    }
+    const all = await this.qbas.listRequests({ status: 'approved' });
+    const match = all.find(
+      req =>
+        req.action === cleanAction
+        && (!requestId || req.requestId === requestId)
+        && (req.visualTapConfirmed === true || req.decision?.visualTap === true),
+    );
+    if (!match) {
+      const err = new Error(
+        `Action "${cleanAction}" requires an APPROVED QBAS (:8765) L3+ Visual Tap card from C0ACH M3TA first.`,
+      );
+      err.code = 'QBAS_RELEASE_APPROVAL_REQUIRED';
+      throw err;
+    }
+    return {
+      approved: true,
+      action: cleanAction,
+      requestId: match.requestId,
+      decidedBy: match.decidedBy || match.decision?.actor || 'C0ACH M3TA',
+      decidedAt: match.decidedAt || match.decision?.decidedAt || null,
+      audit,
+    };
   }
 }

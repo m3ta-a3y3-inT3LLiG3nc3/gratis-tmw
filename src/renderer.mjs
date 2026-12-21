@@ -16,6 +16,7 @@ import { setupVoiceInput } from './voice-ui.mjs';
 import { setupCreateBot } from './create-bot-ui.mjs';
 import { setupSelects } from './select-ui.mjs';
 import { setupCommandCenter } from './command-center-ui.mjs';
+import { parseInstantCommand } from './qbai-app-intelligence.mjs';
 import { derivePresenceState, extractCommitmentsForQb, prepareNotchQuickAsk } from './qbai-presence-notch.mjs';
 import { resolveWillowStyle } from './willow-styles.mjs';
 const $ = id => document.getElementById(id);
@@ -595,6 +596,11 @@ $('quick-ask-input')?.addEventListener('input', () => {
     return;
   }
   try {
+    const instant = parseInstantCommand(text, { platform: 'darwin' });
+    if (instant) {
+      preview.textContent = `Rung 1 Zero-LLM Instant Command ($0 tokens) -> ${instant.kind}${instant.chord ? ` (${instant.chord})` : instant.targetApp ? ` (${instant.targetApp})` : ''}`;
+      return;
+    }
     const prepared = prepareNotchQuickAsk(text, {
       targetSeat: targetBot?.name || 'Qu3bii (QB)',
       bot: targetBot,

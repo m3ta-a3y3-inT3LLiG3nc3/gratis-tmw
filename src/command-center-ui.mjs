@@ -1,5 +1,7 @@
 // QB.ai · M3ta-OS Liquid Glass Command Center UI (8 Panels, Browser-Safe ESM).
+import { QBAI_APP_SKILL_CONTEXTS } from './qbai-app-intelligence.mjs';
 import { buildQbaiConvergenceSnapshot } from './qbai-convergence.mjs';
+import { exportSharedToolRailSchemas } from './qbai-shared-rail-grader.mjs';
 import { exportWillowStylePack } from './willow-styles.mjs';
 
 const FALLBACK_LANES = [
@@ -663,19 +665,25 @@ export function setupCommandCenter({ api, getState, onSelectBot, onCloseWorkspac
     return panel;
   }
 
+  const copyTimers = new WeakMap();
+
   function makeCopyButton(label, getText, copiedSummary) {
     const btn = node('button', 'cc-action-btn cc-copy-btn', label);
     btn.type = 'button';
     btn.onclick = async () => {
+      clearTimeout(copyTimers.get(btn));
       try {
         await api.copyText(typeof getText === 'function' ? getText() : String(getText));
         btn.dataset.copied = 'true';
         btn.textContent = 'Copied!';
         setFeedback(copiedSummary, 'info');
-        setTimeout(() => {
-          btn.dataset.copied = 'false';
-          btn.textContent = label;
-        }, 2000);
+        copyTimers.set(
+          btn,
+          setTimeout(() => {
+            btn.dataset.copied = 'false';
+            btn.textContent = label;
+          }, 2000),
+        );
       } catch (error) {
         setFeedback(String(error?.message || error), 'error');
       }
@@ -686,6 +694,12 @@ export function setupCommandCenter({ api, getState, onSelectBot, onCloseWorkspac
   function renderWillowConvergencePanel(data) {
     const willow = data?.willowStyles || FALLBACK_WILLOW_PACK;
     const conv = data?.convergence || FALLBACK_CONVERGENCE;
+    const sharedRail = data?.sharedToolRail || exportSharedToolRailSchemas();
+    const appContexts = Array.isArray(data?.appSkillContexts) ? data.appSkillContexts : QBAI_APP_SKILL_CONTEXTS;
+    const releaseGates = data?.releaseGates || {
+      mergeToMain: { status: 'not_staged' },
+      macCutover: { status: 'not_staged' },
+    };
     const targets = Array.isArray(willow.targets) ? willow.targets : FALLBACK_WILLOW_PACK.targets;
     const retired = Array.isArray(willow.retiredTargets) ? willow.retiredTargets : FALLBACK_WILLOW_PACK.retiredTargets;
     const dictionary = Array.isArray(willow.dictionary) ? willow.dictionary : FALLBACK_WILLOW_PACK.dictionary;
@@ -703,11 +717,41 @@ export function setupCommandCenter({ api, getState, onSelectBot, onCloseWorkspac
       node('h2', null, 'QB.ai Willow Styles & 5-App Convergence'),
     );
     const presenceLabel = data?.presence?.state?.label || 'Ready · Standing By';
+    const mergeGateStatus = releaseGates.mergeToMain?.status || 'not_staged';
+    const cutoverGateStatus = releaseGates.macCutover?.status || 'not_staged';
     const headRight = node('div', 'cc-banner-controls');
     headRight.append(
       pill(`Presence: ${presenceLabel}`, 'gold'),
       pill(`${targets.length} QB.ai Targets · ${targets.length * 2} Styles`, 'gold'),
-      pill('Waves 1–3 Merged · OpenClicky/Roamies Retired', 'info'),
+      pill('Waves 1–6 Merged · OpenClicky/Roamies Retired', 'info'),
+      pill(
+        `Merge -> main: ${mergeGateStatus === 'approved' ? 'QBAS Approved' : 'QBAS L3 Required'}`,
+        mergeGateStatus === 'approved' ? 'ok' : 'pending',
+      ),
+      pill(
+        `Mac Cutover: ${cutoverGateStatus === 'approved' ? 'QBAS Approved' : 'QBAS L3 Required'}`,
+        cutoverGateStatus === 'approved' ? 'ok' : 'pending',
+      ),
+    );
+    if (typeof api.commandCenterStageReleaseCards === 'function') {
+      const stageBtn = node('button', 'cc-action-btn', 'Stage Merge & Cutover QBAS Cards');
+      stageBtn.type = 'button';
+      stageBtn.id = 'cc-stage-release-cards';
+      stageBtn.onclick = async () => {
+        try {
+          await api.commandCenterStageReleaseCards({ branch: 'feat/qb-ai-willow-styles-merge' });
+          setFeedback(
+            'Staged PENDING L3 QBAS cards for repo.merge_to_main and cutover.mac_m5_max in Panel 01 for C0ACH M3TA Visual Tap.',
+            'info',
+          );
+          await refresh({ probeEndpoints: false });
+        } catch (error) {
+          setFeedback(String(error?.message || error), 'error');
+        }
+      };
+      headRight.append(stageBtn);
+    }
+    headRight.append(
       makeCopyButton(
         'Copy Full Willow Pack JSON',
         () => JSON.stringify(willow, null, 2),
@@ -720,6 +764,7 @@ export function setupCommandCenter({ api, getState, onSelectBot, onCloseWorkspac
       { id: 'styles', label: `QB.ai Willow Styles (${targets.length * 2})` },
       { id: 'convergence', label: `5-App Merge Matrix (${sources.length} Apps · ${pieceParts.length} Layers)` },
       { id: 'dictionary', label: `M3ta-OS Dictionary & Shortcuts (${dictionary.length + shortcuts.length})` },
+      { id: 'rail', label: `Shared Rail & App Context (${sharedRail.toolCount} Tools · ${appContexts.length} Apps)` },
     ];
     const tablist = node('div', 'cc-tablist');
     tablist.setAttribute('role', 'tablist');
@@ -821,6 +866,29 @@ export function setupCommandCenter({ api, getState, onSelectBot, onCloseWorkspac
         partsRow.append(pill(`P${part.part} · ${part.name} (${part.status})`, 'info'));
       }
       tabBody.append(grid, partsRow);
+    } else if (activeWillowTab === 'rail') {
+      const railGrid = node('div', 'cc-willow-grid');
+      for (const tool of sharedRail.mcpJsonSchema || []) {
+        const card = node('article', 'cc-row-card cc-willow-card');
+        card.dataset.railTool = tool.name;
+        const top = node('div', 'cc-row-top');
+        top.append(
+          node('strong', null, tool.name),
+          pill(tool.annotations?.readOnlyHint ? 'Read-Only' : 'QBAS Gated', tool.annotations?.readOnlyHint ? 'info' : 'gold'),
+        );
+        card.append(top, node('div', 'cc-row-sub', tool.description));
+        railGrid.append(card);
+      }
+      const appRow = node('div', 'cc-dict-chips');
+      for (const app of appContexts) {
+        appRow.append(pill(`${app.appName} (Rung ${app.preferredRung})`, 'gold'));
+      }
+      const blockedRow = node(
+        'div',
+        'cc-row-sub',
+        `Inbound MCP -32602 Blocked Internal Tools: ${(sharedRail.mcpBlockedTools || []).join(', ')}`,
+      );
+      tabBody.append(railGrid, appRow, blockedRow);
     } else {
       const actionsRow = node('div', 'cc-row-top');
       actionsRow.append(

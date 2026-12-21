@@ -3,9 +3,20 @@ import { chmod, mkdir, open, rename, unlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import {
+  detectScreenPromptInjection,
+  parseInstantCommand,
+} from './qbai-app-intelligence.mjs';
+import {
+  parseVisualPointingTags,
+  renderHandDrawnInkSvg,
+} from './qbai-ink-briefing.mjs';
+import {
   buildWave2PresenceSnapshot,
   resolveCircleSelectSnap,
 } from './qbai-presence-notch.mjs';
+import {
+  exportSharedToolRailSchemas,
+} from './qbai-shared-rail-grader.mjs';
 import {
   RetiredWillowTargetError,
   assertSupportedWillowTarget,
@@ -323,6 +334,109 @@ export async function startLocalBridge({
         screenBounds: body?.screenBounds || null,
       });
       sendJson(res, 200, { ok: true, snap });
+      return;
+    }
+
+    if (pathname === '/v1/shared-tool-rail') {
+      if (req.method !== 'GET') {
+        sendJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED', error: 'Use GET /v1/shared-tool-rail.' });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        sharedToolRail: exportSharedToolRailSchemas(),
+      });
+      return;
+    }
+
+    if (pathname === '/v1/instant-command') {
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED', error: 'Use POST /v1/instant-command.' });
+        return;
+      }
+      let rawBody;
+      try {
+        rawBody = await readBoundedBody(req, LOCAL_BRIDGE_MAX_BODY_BYTES);
+      } catch (error) {
+        if (error?.code === 'PAYLOAD_TOO_LARGE') {
+          sendJson(res, 413, { ok: false, code: 'PAYLOAD_TOO_LARGE', error: error.message });
+          req.destroy();
+          return;
+        }
+        sendJson(res, 400, { ok: false, code: 'BAD_REQUEST', error: 'Failed to read request body.' });
+        return;
+      }
+      let body;
+      try {
+        body = JSON.parse(rawBody);
+      } catch {
+        sendJson(res, 400, { ok: false, code: 'INVALID_JSON', error: 'Request body must be valid JSON.' });
+        return;
+      }
+      const utterance = typeof body?.utterance === 'string' ? body.utterance : '';
+      const injection = detectScreenPromptInjection(utterance);
+      if (injection.blocked) {
+        sendJson(res, 403, {
+          ok: false,
+          code: 'PROMPT_INJECTION_BLOCKED',
+          injection,
+        });
+        return;
+      }
+      try {
+        const command = parseInstantCommand(utterance, {
+          platform: body?.platform || process.platform,
+          isBrowser: Boolean(body?.isBrowser),
+          frameHeight: Number(body?.frameHeight) || 900,
+          lastScroll: body?.lastScroll || null,
+        });
+        sendJson(res, 200, { ok: true, command, injection });
+      } catch (error) {
+        sendJson(res, 403, {
+          ok: false,
+          code: error?.code || 'INSTANT_TARGET_BLOCKED',
+          error: String(error?.message || error),
+        });
+      }
+      return;
+    }
+
+    if (pathname === '/v1/visual-tags/parse') {
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED', error: 'Use POST /v1/visual-tags/parse.' });
+        return;
+      }
+      let rawBody;
+      try {
+        rawBody = await readBoundedBody(req, LOCAL_BRIDGE_MAX_BODY_BYTES);
+      } catch (error) {
+        if (error?.code === 'PAYLOAD_TOO_LARGE') {
+          sendJson(res, 413, { ok: false, code: 'PAYLOAD_TOO_LARGE', error: error.message });
+          req.destroy();
+          return;
+        }
+        sendJson(res, 400, { ok: false, code: 'BAD_REQUEST', error: 'Failed to read request body.' });
+        return;
+      }
+      let body;
+      try {
+        body = JSON.parse(rawBody);
+      } catch {
+        sendJson(res, 400, { ok: false, code: 'INVALID_JSON', error: 'Request body must be valid JSON.' });
+        return;
+      }
+      const parsed = parseVisualPointingTags(String(body?.responseText || ''), {
+        desktopBounds: body?.desktopBounds || null,
+      });
+      const inkSvg =
+        parsed.tagKind === 'scribble' && parsed.visualOverlay?.points?.length >= 2
+          ? renderHandDrawnInkSvg({
+              strokes: [{ points: parsed.visualOverlay.points, tone: 'teal' }],
+              bounds: body?.desktopBounds || { x: 0, y: 0, width: 1280, height: 800 },
+              caption: parsed.elementLabel || '',
+            })
+          : null;
+      sendJson(res, 200, { ok: true, parsed, inkSvg });
       return;
     }
 

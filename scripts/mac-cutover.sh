@@ -22,6 +22,8 @@ RUN_BRINGUP=0
 RUN_VERIFY_CUTOVER=0
 DRY_RUN=0
 BUILD_MAC_APP=0
+REQUIRE_QBAS_APPROVAL="${QBAS_REQUIRE_CUTOVER_APPROVAL:-0}"
+QBAS_REQUEST_ID="${QBAS_CUTOVER_REQUEST_ID:-}"
 
 TIMON_DIR_EXPLICIT=0
 if [[ -n "${TIMON_DIR:-}" ]]; then
@@ -64,12 +66,14 @@ Modes (if none specified, runs --preflight --export-timon --bringup --verify-cut
                          read-back checks pass; emit GO_FOR_TIMON_REMOVAL=true only on 100% pass.
 
 Options:
-  --timon-dir <dir>      Source Timon directory (default: $HOME/.timon)
-  --icm-out <dir>        Structured ICM ingest output directory
-  --backup-dir <dir>     Optional parent directory for dated pre-removal Timon backup
-  --build-app            Build macOS .app bundle (npm run package:mac) during --bringup
-  --dry-run              Run non-destructive checks without writing backups or launching Electron
-  -h, --help             Show this help message
+  --timon-dir <dir>         Source Timon directory (default: $HOME/.timon)
+  --icm-out <dir>           Structured ICM ingest output directory
+  --backup-dir <dir>        Optional parent directory for dated pre-removal Timon backup
+  --build-app               Build macOS .app bundle (npm run package:mac) during --bringup
+  --require-qbas-approval   Enforce an APPROVED QBAS (:8765) L3+ Visual Tap card for cutover.mac_m5_max
+  --qbas-request-id <id>    Specific QBAS request ID to verify (implies --require-qbas-approval)
+  --dry-run                 Run non-destructive checks without writing backups or launching Electron
+  -h, --help                Show this help message
 EOF
 }
 
@@ -98,6 +102,15 @@ while [[ $# -gt 0 ]]; do
     --build-app)
       BUILD_MAC_APP=1
       shift
+      ;;
+    --require-qbas-approval)
+      REQUIRE_QBAS_APPROVAL=1
+      shift
+      ;;
+    --qbas-request-id)
+      QBAS_REQUEST_ID="${2:?--qbas-request-id requires a QBAS request ID}"
+      REQUIRE_QBAS_APPROVAL=1
+      shift 2
       ;;
     --timon-dir)
       TIMON_DIR="${2:?--timon-dir requires a path}"
@@ -339,6 +352,38 @@ verify_timon_manifest() {
     return 1
   fi
 }
+
+verify_qbas_cutover_approval() {
+  node --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    import path from "node:path";
+    const repoRoot = process.argv[1];
+    const dataDir = process.argv[2];
+    const reqId = process.argv[3] || "";
+    const { QbasBridge } = await import(pathToFileURL(path.join(repoRoot, "src", "qbas-bridge.mjs")).href);
+    const qbas = new QbasBridge({ directory: dataDir });
+    const audit = await qbas.verifyAudit();
+    if (!audit.valid) {
+      console.error("[FAIL] QBAS_AUDIT_INVALID: QBAS SHA-256 audit chain failed verification.");
+      process.exit(1);
+    }
+    const approved = await qbas.listRequests({ status: "approved" });
+    const card = approved.find(r =>
+      r.action === "cutover.mac_m5_max"
+      && (!reqId || r.requestId === reqId)
+      && (r.visualTapConfirmed === true || r.decision?.visualTap === true)
+    );
+    if (!card) {
+      console.error("[FAIL] QBAS_CUTOVER_APPROVAL_REQUIRED: An APPROVED QBAS (:8765) L3+ Visual Tap card for cutover.mac_m5_max from C0ACH M3TA is required before running Mac cutover.");
+      process.exit(1);
+    }
+    console.log(`[QBAS-GATE] Verified APPROVED L3+ Visual Tap card ${card.requestId} (${card.action}) · audit headHash=${audit.headHash}`);
+  ' "${REPO_ROOT}" "${GRATIS_DATA_DIR}" "${QBAS_REQUEST_ID}"
+}
+
+if [[ "${REQUIRE_QBAS_APPROVAL}" -eq 1 ]]; then
+  verify_qbas_cutover_approval
+fi
 
 if [[ "${RUN_PREFLIGHT}" -eq 1 ]]; then
   run_topology_checks

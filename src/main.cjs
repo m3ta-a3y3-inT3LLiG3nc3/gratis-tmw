@@ -289,6 +289,24 @@ app.whenReady().then(async () => {
   for (const ch of ['orbit:cc-schedule', 'orbit:command-center-schedule']) {
     ipcMain.handle(ch, async (e, value) => { authorized(e); const res = await (await ensureCommandCenter()).submitScheduleViaQb(value || {}); void emitCommandCenterChanged(); return res; });
   }
+  for (const ch of ['orbit:cc-stage-release-cards', 'orbit:command-center-stage-release-cards']) {
+    ipcMain.handle(ch, async (e, value) => {
+      authorized(e);
+      const res = await (await ensureCommandCenter()).stageReleaseApprovalCards(value || {});
+      void emitCommandCenterChanged();
+      return res;
+    });
+  }
+  ipcMain.handle('orbit:instant-command', async (e, value) => {
+    authorized(e);
+    const { parseInstantCommand } = await import('./qbai-app-intelligence.mjs');
+    return parseInstantCommand(String(value?.utterance || ''), {
+      platform: value?.platform || process.platform,
+      isBrowser: Boolean(value?.isBrowser),
+      frameHeight: Number(value?.frameHeight) || 900,
+      lastScroll: value?.lastScroll || null,
+    });
+  });
   ipcMain.handle('orbit:willow-styles', async e => {
     authorized(e);
     const { exportWillowStylePack } = await import('./willow-styles.mjs');

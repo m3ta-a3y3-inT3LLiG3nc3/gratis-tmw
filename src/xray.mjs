@@ -1,3 +1,4 @@
+import { renderHandDrawnInkSvg } from './qbai-ink-briefing.mjs';
 import { extractHoverInspectionReceipt, renderVisualGuideSvg } from './qbai-visual-guide.mjs';
 
 const labels={browse_url:'Opened a page',inspect_page:'Read the page',capture_screen:'Checked the screen',click_element:'Clicked a control',fill_field:'Filled a field',press_key:'Used the keyboard',scroll_page:'Scrolled the page',wait_for:'Waited for the page',run_command:'Ran a command',search_web:'Searched the web',read_webpage:'Read a source',write_file:'Saved a file',ask_agent:'Asked a teammate',share_file:'Shared a file',request_control:'Requested your help',recall_memory:'Recalled relevant memories',learn_memory:'Saved a memory'};
@@ -19,7 +20,7 @@ export function setupXray({container,getState,avatar,onOpenComputer,onApproval})
   const open=new Set([...timeline.querySelectorAll('details[open]')].map(e=>e.dataset.eventId));const members=(root.participantIds||[root.botId]).map(id=>state.bots.find(b=>b.id===id)).filter(Boolean);
   summary.replaceChildren(...members.map(bot=>{const c=bot.id===root.botId?root:state.conversations.find(c=>c.parentThreadId===root.id&&c.botId===bot.id&&!c.inactiveTeamMember),busy=c?.messages.some(m=>m.status==='streaming'&&(m.botId||c.botId)===bot.id),waiting=!!c?.computerPause,needsHelp=!!c?.pendingComputerHelp,row=make('button','xray-agent');row.type='button';row.append(avatar(bot),make('span',null,bot.name),make('small',null,waiting?'Your control':needsHelp?'Needs you':busy?'Working':'Ready'));row.onclick=()=>onOpenComputer(c?.id||root.id);row.title=`Open ${bot.name}’s computer`;return row;}));
   for(const b of toolbar.children)b.setAttribute('aria-pressed',String(b.dataset.filter===filter));
-  timeline.replaceChildren(...events.map(e=>{const row=make('details','xray-event');row.dataset.eventId=e.id;row.dataset.status=e.status;row.open=open.has(e.id)||e.status==='approval'||Boolean(e.receipt?.hasVisualOverlay);const heading=make('summary'),dot=make('i','xray-dot'),title=make('span','xray-event-title');
+  timeline.replaceChildren(...events.map(e=>{const row=make('details','xray-event');row.dataset.eventId=e.id;row.dataset.status=e.status;row.open=open.has(e.id)||e.status==='approval'||Boolean(e.receipt?.hasVisualOverlay)||Boolean(e.receipt?.hasInkOverlay);const heading=make('summary'),dot=make('i','xray-dot'),title=make('span','xray-event-title');
    const subLabel=e.receipt?.ladder?`${e.botName} · Rung ${e.receipt.ladder.rung} · ${new Date(e.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`:`${e.botName} · ${new Date(e.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`;
    title.append(make('strong',null,e.label),make('small',null,subLabel));heading.append(dot,title,make('small','xray-event-status',({complete:'Done',running:'Working',working:'Working',approval:'Needs approval',waiting_for_user:'Your control',cancelled:'Stopped',error:'Error'})[e.status]||e.status));row.append(heading);
    const body=make('div','xray-detail');
@@ -29,6 +30,7 @@ export function setupXray({container,getState,avatar,onOpenComputer,onApproval})
     if(e.receipt.ownWindowExcluded)chips.append(make('span','xray-receipt-chip','Own-Window Excluded'));
     if(e.receipt.shields.vaultShieldTripped)chips.append(make('span','xray-receipt-chip xray-shield-alert','Vault Shield Blocked'));
     if(e.receipt.shields.incognitoShieldTripped)chips.append(make('span','xray-receipt-chip xray-shield-alert','Incognito Shield Blocked'));
+    if(e.receipt.promptInjection?.blocked)chips.append(make('span','xray-receipt-chip xray-shield-alert','Prompt-Injection Shield Blocked'));
     if(e.receipt.shields.maskedCount>0)chips.append(make('span','xray-receipt-chip xray-shield-alert',`${e.receipt.shields.maskedCount} Secure Field(s) Masked`));
     if(e.receipt.requiresOriginMcp45sConfirm)chips.append(make('span','xray-receipt-chip','Origin::Mcp 45s + QBAS L3+ Tap'));
     body.append(chips);
@@ -41,6 +43,16 @@ export function setupXray({container,getState,avatar,onOpenComputer,onApproval})
      img.src=`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgStr)}`;
      guideWrap.append(img);
      body.append(guideWrap);
+    }
+    if(e.receipt.hasInkOverlay){
+     const inkWrap=make('div','xray-visual-guide-box');
+     inkWrap.append(make('span','xray-detail-label','QB.ai Hand-Drawn Catmull-Rom Screen Ink'));
+     const inkSvg=renderHandDrawnInkSvg({strokes:e.receipt.inkStrokes,bounds:e.receipt.visualGuide.bounds,caption:e.receipt.inkCaption});
+     const inkImg=make('img','xray-ink-guide-img');
+     inkImg.alt='QB.ai Hand-Drawn Screen Ink Walkthrough';
+     inkImg.src=`data:image/svg+xml;charset=utf-8,${encodeURIComponent(inkSvg)}`;
+     inkWrap.append(inkImg);
+     body.append(inkWrap);
     }
    }
    if(e.input!==undefined)body.append(make('span','xray-detail-label',e.kind==='handoff'?'Request':'Input'),make('pre',null,typeof e.input==='string'?e.input:JSON.stringify(e.input,null,2)));if(e.result!==undefined)body.append(make('span','xray-detail-label',e.kind==='handoff'?'Reply':'Result summary'),make('pre',null,typeof e.result==='string'?e.result:JSON.stringify(e.result,null,2)));if(e.detail)body.append(make('p',null,e.detail));if(e.status==='approval'){const actions=make('div','approval-actions');for(const[label,allow]of[['Allow',true],['Deny',false]]){const b=make('button',allow?'primary':'quiet-button',label);b.type='button';b.onclick=()=>{b.disabled=true;void onApproval(e.id,allow).catch(error=>{b.disabled=false;body.append(make('p',null,error.message));});};actions.append(b);}body.append(actions);}row.append(body);return row;}));empty.hidden=events.length>0;
